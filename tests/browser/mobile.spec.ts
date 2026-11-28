@@ -24,6 +24,10 @@ test('mobile home lists all 5 items and navigates without horizontal overflow', 
 
   await page.locator('[data-open-game="three-ring"]').click();
   await expect(page.locator('[data-role="anchor-slider"]')).toBeVisible();
+  await expect(page.locator('[data-role="center-slider"]')).toBeVisible();
+  await expect(page.locator('[data-role="reach-slider"]')).toBeVisible();
+  await page.locator('[data-action="start"]').click();
+  await expect(page.locator('[data-role="progress"]')).toContainText('3本おき');
   await page.locator('[data-nav="home"]').click();
 
   await page.locator('[data-open-game="gyro-maze"]').click();

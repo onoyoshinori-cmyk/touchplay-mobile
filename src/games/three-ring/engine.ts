@@ -10,6 +10,8 @@ export interface ColorSlot {
   color: string;
   homeX: number;
   homeY: number;
+  fingerX: number;
+  fingerY: number;
   dotX: number;
   dotY: number;
   pointerId: number | null;
@@ -33,6 +35,7 @@ export interface ThreeRingState {
   activeSlotIndex: number; // used in one-by-one mode
   centerRing: { x: number; y: number; radius: number };
   anchorRadiusPx: number;
+  reachMarginPx: number;
   calibrationProgress: number;
   holdProgress: number;
   slots: readonly ColorSlot[];
@@ -63,15 +66,18 @@ export class ThreeRingEngine {
   private activeSlotIndex = 0;
   private cyclesCompleted = 0;
   private anchorRadiusPx = 60;
+  private reachMarginPx = 55;
   private customCenterRadiusPx: number | null = null;
 
-  private centerRing = { x: 180, y: 180, radius: 100 };
+  private centerRing = { x: 180, y: 180, radius: 52 };
   private slots: ColorSlot[] = SLOT_DEFS.map((def, index) => ({
     index,
     label: def.label,
     color: def.color,
     homeX: 90 + index * 90,
     homeY: 380,
+    fingerX: 90 + index * 90,
+    fingerY: 380,
     dotX: 90 + index * 90,
     dotY: 380,
     pointerId: null,
@@ -107,13 +113,17 @@ export class ThreeRingEngine {
     this.anchorRadiusPx = Math.max(36, Math.min(95, Math.round(px)));
   }
 
+  setReachMarginPx(px: number): void {
+    this.reachMarginPx = Math.max(0, Math.min(95, Math.round(px)));
+  }
+
   setCenterRadiusPx(px: number | null): void {
-    this.customCenterRadiusPx = px === null ? null : Math.max(65, Math.min(140, Math.round(px)));
+    this.customCenterRadiusPx = px === null ? null : Math.max(36, Math.min(95, Math.round(px)));
     this.resize(this.width, this.height);
   }
 
   getDefaultCenterRadiusPx(): number {
-    return Math.round(Math.max(88, Math.min(126, Math.min(this.width, this.height) * 0.26)));
+    return Math.round(Math.max(44, Math.min(58, Math.min(this.width, this.height) * 0.135)));
   }
 
   resize(width: number, height: number): void {
@@ -124,7 +134,7 @@ export class ThreeRingEngine {
     const radius = this.customCenterRadiusPx ?? this.getDefaultCenterRadiusPx();
     this.centerRing = {
       x: this.width * 0.5,
-      y: Math.max(DEFAULT_SAFE_MARGINS.top + radius + 8, this.height * 0.32),
+      y: Math.max(DEFAULT_SAFE_MARGINS.top + radius + 12, this.height * 0.36),
       radius,
     };
     const sx = this.width / oldW;
@@ -134,6 +144,8 @@ export class ThreeRingEngine {
       s.homeX = h.x;
       s.homeY = h.y;
       if (this.phase !== 'playing') {
+        s.fingerX = h.x;
+        s.fingerY = h.y;
         s.dotX = h.x;
         s.dotY = h.y;
       }
@@ -190,6 +202,8 @@ export class ThreeRingEngine {
     this.mergedInCurrentCycle = false;
     for (const s of this.slots) {
       s.pointerId = null;
+      s.fingerX = s.homeX;
+      s.fingerY = s.homeY;
       s.dotX = s.homeX;
       s.dotY = s.homeY;
       s.inCenter = false;
@@ -204,6 +218,8 @@ export class ThreeRingEngine {
       const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 34, DEFAULT_SAFE_MARGINS);
       this.slots[idx].homeX = clamped.x;
       this.slots[idx].homeY = clamped.y;
+      this.slots[idx].fingerX = clamped.x;
+      this.slots[idx].fingerY = clamped.y;
       this.slots[idx].dotX = clamped.x;
       this.slots[idx].dotY = clamped.y;
       this.slots[idx].pointerId = p.id ?? null;
@@ -276,12 +292,13 @@ export class ThreeRingEngine {
 
     if (this.phase !== 'playing' && this.phase !== 'paused_lift') return {};
 
-    // Reconcile existing pointerIds; detect capacitive touch merge inside centerRing in together mode.
+    // Reconcile existing pointerIds; detect capacitive touch merge near centerRing in together mode.
     for (const s of this.slots) {
       if (s.pointerId !== null && !points.some((p) => p.id === s.pointerId)) {
         const wasNearCenter =
-          Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius + 24;
-        const nearActivePoint = points.some((p) => Math.hypot(p.x - s.dotX, p.y - s.dotY) <= 95);
+          Math.hypot(s.fingerX - this.centerRing.x, s.fingerY - this.centerRing.y) <=
+            this.centerRing.radius + this.reachMarginPx + 24 || s.inCenter;
+        const nearActivePoint = points.some((p) => Math.hypot(p.x - s.fingerX, p.y - s.fingerY) <= 95);
         if (this.mode === 'together' && this.subStep === 'in' && wasNearCenter && nearActivePoint) {
           s.mergedInCenter = true;
           this.mergedInCurrentCycle = true;
@@ -303,9 +320,9 @@ export class ThreeRingEngine {
       let bestDist = Infinity;
       for (const s of this.slots) {
         if (s.pointerId !== null) continue;
-        const d = Math.hypot(p.x - s.dotX, p.y - s.dotY);
+        const dFinger = Math.hypot(p.x - s.fingerX, p.y - s.fingerY);
         const dHome = Math.hypot(p.x - s.homeX, p.y - s.homeY);
-        const minD = Math.min(d, dHome);
+        const minD = Math.min(dFinger, dHome);
         if (minD < bestDist) {
           bestDist = minD;
           bestSlot = s;
@@ -317,29 +334,65 @@ export class ThreeRingEngine {
       }
     }
 
-    // Update dot coordinates for attached pointers.
+    // Update finger coordinates and map to visual dot coordinates (Game-2 style reach amplification).
     const activeLeader = this.slots.find((s) => s.pointerId !== null && s.inCenter);
     for (const s of this.slots) {
       if (s.pointerId !== null) {
         const p = points.find((pt) => pt.id === s.pointerId);
         if (p) {
-          const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 26, DEFAULT_SAFE_MARGINS);
-          s.dotX = clamped.x;
-          s.dotY = clamped.y;
+          const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 20, DEFAULT_SAFE_MARGINS);
+          s.fingerX = clamped.x;
+          s.fingerY = clamped.y;
           s.mergedInCenter = false;
         }
-      } else if (s.mergedInCenter && activeLeader) {
-        // Keep merged dot following the remaining active finger inside the center ring.
-        const sector = this.getTargetInCenterPoint(s.index);
-        s.dotX = activeLeader.dotX * 0.5 + sector.x * 0.5;
-        s.dotY = activeLeader.dotY * 0.5 + sector.y * 0.5;
-      } else if (s.mergedInCenter && points.length === 0) {
-        s.mergedInCenter = false;
       }
+
+      if (s.mergedInCenter && activeLeader) {
+        const sector = this.getTargetInCenterPoint(s.index);
+        s.dotX = sector.x;
+        s.dotY = sector.y;
+      } else {
+        if (s.mergedInCenter && points.length === 0) {
+          s.mergedInCenter = false;
+        }
+        const homeDx = s.homeX - this.centerRing.x;
+        const homeDy = s.homeY - this.centerRing.y;
+        const homeDist = Math.max(1, Math.hypot(homeDx, homeDy));
+        const dx = s.fingerX - this.centerRing.x;
+        const dy = s.fingerY - this.centerRing.y;
+        const fingerDist = Math.hypot(dx, dy);
+
+        // Goal trigger radius stays comfortably outside the small target so 3 fingers don't collide.
+        const goalTriggerDist = Math.min(homeDist * 0.72, this.centerRing.radius + this.reachMarginPx);
+        const denom = Math.max(18, homeDist - goalTriggerDist);
+        const pullProgress = Math.max(0, Math.min(1, (homeDist - fingerDist) / denom));
+
+        const targetInRadius = this.centerRing.radius * 0.36;
+        if (pullProgress <= 0) {
+          s.dotX = s.fingerX;
+          s.dotY = s.fingerY;
+        } else if (fingerDist > 0.001) {
+          const mappedDist = homeDist + (targetInRadius - homeDist) * pullProgress;
+          const clampedDot = clampToSafeArea(
+            this.centerRing.x + (dx / fingerDist) * mappedDist,
+            this.centerRing.y + (dy / fingerDist) * mappedDist,
+            this.width,
+            this.height,
+            24,
+            DEFAULT_SAFE_MARGINS,
+          );
+          s.dotX = clampedDot.x;
+          s.dotY = clampedDot.y;
+        } else {
+          s.dotX = this.centerRing.x;
+          s.dotY = this.centerRing.y;
+        }
+      }
+
       s.inCenter =
         s.mergedInCenter ||
-        Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius + 10;
-      s.inHome = Math.hypot(s.dotX - s.homeX, s.dotY - s.homeY) <= this.anchorRadiusPx;
+        Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius - 4;
+      s.inHome = Math.hypot(s.fingerX - s.homeX, s.fingerY - s.homeY) <= this.anchorRadiusPx;
     }
 
     const allSatisfiedAttachment = this.slots.every(
@@ -518,6 +571,7 @@ export class ThreeRingEngine {
       activeSlotIndex: this.activeSlotIndex,
       centerRing: this.centerRing,
       anchorRadiusPx: this.anchorRadiusPx,
+      reachMarginPx: this.reachMarginPx,
       calibrationProgress,
       holdProgress,
       slots: this.slots.map((s) => ({ ...s })),

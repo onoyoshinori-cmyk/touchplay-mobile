@@ -94,7 +94,7 @@ test('ThreeRingEngine calibrates dynamic 3-finger homes, pauses on lift, and res
   assert.equal(engine.getState().metrics.anchorHeldCount, 1);
 });
 
-test('ThreeRingEngine together mode handles hardware touch merge inside centerRing and completes cycle', () => {
+test('ThreeRingEngine together mode pulls dots into small centerRing before fingers collide', () => {
   const engine = new ThreeRingEngine(390, 620, 'together');
   engine.startCalibration();
   const homes = [pt(1, 90, 460), pt(2, 195, 400), pt(3, 300, 460)];
@@ -102,15 +102,24 @@ test('ThreeRingEngine together mode handles hardware touch merge inside centerRi
   assert.equal(engine.tick(500).sound, 'ready');
 
   const center = engine.getState().centerRing;
-  assert.ok(center.radius >= 95);
+  assert.ok(center.radius <= 60);
 
-  // Move all 3 fingers close into centerRing, then simulate OS merging 2 fingers into 1 pointer
-  engine.onPointersChange([pt(1, center.x - 18, center.y), pt(2, center.x, center.y - 10), pt(3, center.x + 18, center.y)], 700);
-  engine.onPointersChange([pt(1, center.x, center.y)], 740);
-  assert.equal(engine.getState().phase, 'playing');
+  // Move fingers only ~90px away from center (fingers remain >100px apart, no merge!)
+  const ringDist = center.radius + 35;
+  engine.onPointersChange(
+    [
+      pt(1, center.x - ringDist * 0.75, center.y + ringDist * 0.65),
+      pt(2, center.x, center.y + ringDist),
+      pt(3, center.x + ringDist * 0.75, center.y + ringDist * 0.65),
+    ],
+    700,
+  );
+  const mid = engine.getState();
+  assert.equal(mid.phase, 'playing');
+  assert.ok(mid.slots.every((s) => s.inCenter));
 
-  engine.tick(740);
-  const inDone = engine.tick(880);
+  engine.tick(700);
+  const inDone = engine.tick(840);
   assert.equal(inDone.sound, 'grab');
   assert.equal(engine.getState().subStep, 'out');
 
@@ -120,6 +129,28 @@ test('ThreeRingEngine together mode handles hardware touch merge inside centerRi
   const outDone = engine.tick(1150);
   assert.equal(outDone.sound, 'score');
   assert.equal(engine.getState().metrics.cyclesCompleted, 1);
+});
+
+test('ThreeRingEngine together mode still handles hardware touch merge fallback', () => {
+  const engine = new ThreeRingEngine(390, 620, 'together');
+  engine.startCalibration();
+  const homes = [pt(1, 90, 460), pt(2, 195, 400), pt(3, 300, 460)];
+  engine.onPointersChange(homes, 100);
+  assert.equal(engine.tick(500).sound, 'ready');
+
+  const center = engine.getState().centerRing;
+  engine.onPointersChange(
+    [pt(1, center.x - 18, center.y), pt(2, center.x, center.y - 10), pt(3, center.x + 18, center.y)],
+    700,
+  );
+  engine.onPointersChange([pt(1, center.x, center.y)], 740);
+  assert.equal(engine.getState().phase, 'playing');
+
+  engine.tick(740);
+  assert.equal(engine.tick(880).sound, 'grab');
+  engine.onPointersChange(homes, 1000);
+  engine.tick(1000);
+  assert.equal(engine.tick(1150).sound, 'score');
 });
 
 test('GyroMazeEngine handles gentle trap cushioning vs challenge bounds', () => {

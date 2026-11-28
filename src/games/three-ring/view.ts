@@ -34,8 +34,12 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
         </div>
         <div class="toolbar-row">
           <label class="inline-slider">
-            <span>目標〇の大きさ: <strong data-role="center-val">100</strong>px</span>
-            <input type="range" min="65" max="140" step="2" value="100" data-role="center-slider" />
+            <span>目標〇の大きさ: <strong data-role="center-val">52</strong>px</span>
+            <input type="range" min="36" max="95" step="2" value="52" data-role="center-slider" />
+          </label>
+          <label class="inline-slider">
+            <span>手前ゴール余裕: <strong data-role="reach-val">55</strong>px</span>
+            <input type="range" min="0" max="95" step="5" value="55" data-role="reach-slider" />
           </label>
         </div>
         <div class="toolbar-row">
@@ -70,6 +74,8 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
   const anchorVal = stageHost.querySelector<HTMLElement>('[data-role="anchor-val"]')!;
   const centerSlider = stageHost.querySelector<HTMLInputElement>('[data-role="center-slider"]')!;
   const centerVal = stageHost.querySelector<HTMLElement>('[data-role="center-val"]')!;
+  const reachSlider = stageHost.querySelector<HTMLInputElement>('[data-role="reach-slider"]')!;
+  const reachVal = stageHost.querySelector<HTMLElement>('[data-role="reach-val"]')!;
   const modeBtns = stageHost.querySelectorAll<HTMLButtonElement>('[data-mode]');
   const recalibBtn = stageHost.querySelector<HTMLButtonElement>('[data-action="recalibrate"]')!;
 
@@ -134,6 +140,12 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
     const val = Number(centerSlider.value);
     engine.setCenterRadiusPx(val);
     centerVal.textContent = String(val);
+  });
+
+  reachSlider.addEventListener('input', () => {
+    const val = Number(reachSlider.value);
+    engine.setReachMarginPx(val);
+    reachVal.textContent = String(val);
   });
 
   recalibBtn.addEventListener('click', () => {
@@ -254,25 +266,35 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
           ctx.restore();
         }
 
-        // Colored dot ● + outer halo so visible under fingertip
+        // Colored dot ● + outer halo + physical fingertip ring (Game-2 style reach mapping)
         const dotGoalOk =
           st.phase === 'playing' &&
           (st.subStep === 'in' ? slot.inCenter : slot.inHome) &&
           (st.mode === 'together' || isTargetInOneByOne);
+        if (slot.pointerId !== null && Math.hypot(slot.fingerX - slot.dotX, slot.fingerY - slot.dotY) > 10) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(slot.fingerX, slot.fingerY, 22, 0, Math.PI * 2);
+          ctx.strokeStyle = `${slot.color}66`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.save();
         if (slot.pointerId !== null || slot.mergedInCenter) {
           ctx.beginPath();
-          ctx.arc(slot.dotX, slot.dotY, 42, 0, Math.PI * 2);
+          ctx.arc(slot.dotX, slot.dotY, 30, 0, Math.PI * 2);
           ctx.strokeStyle = dotGoalOk ? '#16a34a' : slot.color;
-          ctx.lineWidth = dotGoalOk || isTargetInOneByOne ? 5 : 2.5;
+          ctx.lineWidth = dotGoalOk || isTargetInOneByOne ? 4.5 : 2.5;
           ctx.stroke();
         }
         ctx.beginPath();
-        ctx.arc(slot.dotX, slot.dotY, 26, 0, Math.PI * 2);
+        ctx.arc(slot.dotX, slot.dotY, 20, 0, Math.PI * 2);
         ctx.fillStyle = slot.color;
         ctx.globalAlpha = slot.pointerId !== null || slot.mergedInCenter ? 1 : 0.45;
         ctx.fill();
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
         ctx.restore();
