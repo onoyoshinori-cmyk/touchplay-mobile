@@ -176,24 +176,40 @@ test('GyroMazeEngine handles gentle trap cushioning vs challenge bounds', () => 
   assert.equal(st1.totalStages, 3);
 });
 
-test('TwoHandGoalEngine supports simultaneous 4-finger grip and sequential relay modes', () => {
-  const sim = new TwoHandGoalEngine(360, 540, 'simultaneous', 'right');
+test('TwoHandGoalEngine supports basic thumbs mode, 4-finger mode, and sequential relay mode', () => {
+  // Basic: 2 thumbs (1 left + 1 right)
+  const thumbs = new TwoHandGoalEngine(360, 540, 'thumbs', 'right');
+  thumbs.start(0);
+  const t0 = thumbs.getState();
+  assert.equal(t0.requiredPerSide, 1);
+  // Single thumb should NOT carry
+  thumbs.onPointersChange([pt(1, t0.ball.x - 60, t0.ball.y)], 50);
+  assert.equal(thumbs.getState().carrying, false);
+  // Both thumbs grab
+  const tGrab = thumbs.onPointersChange([pt(1, t0.ball.x - 60, t0.ball.y), pt(2, t0.ball.x + 60, t0.ball.y)], 100);
+  assert.equal(tGrab.sound, 'grab');
+  assert.equal(thumbs.getState().carrying, true);
+  thumbs.onPointersChange([pt(1, t0.goal.x - 40, t0.goal.y), pt(2, t0.goal.x + 40, t0.goal.y)], 250);
+  thumbs.tick(250);
+  assert.equal(thumbs.tick(420).roundCleared, true);
+
+  // Advanced 1: four-fingers (2 left + 2 right)
+  const sim = new TwoHandGoalEngine(360, 540, 'four-fingers', 'right');
   sim.start(0);
   const s0 = sim.getState();
-  // Require 2 fingers on left and 2 fingers on right
+  assert.equal(s0.requiredPerSide, 2);
   const grab = sim.onPointersChange(
     [
-      pt(1, s0.ball.x - 60, s0.ball.y - 10),
-      pt(2, s0.ball.x - 60, s0.ball.y + 10),
-      pt(3, s0.ball.x + 60, s0.ball.y - 10),
-      pt(4, s0.ball.x + 60, s0.ball.y + 10),
+      pt(1, s0.ball.x - 60, s0.ball.y - 14),
+      pt(2, s0.ball.x - 60, s0.ball.y + 14),
+      pt(3, s0.ball.x + 60, s0.ball.y - 14),
+      pt(4, s0.ball.x + 60, s0.ball.y + 14),
     ],
     100,
   );
   assert.equal(grab.sound, 'grab');
   assert.equal(sim.getState().carrying, true);
 
-  // Move both hands together to goal
   sim.onPointersChange(
     [
       pt(1, s0.goal.x - 40, s0.goal.y),
@@ -208,7 +224,7 @@ test('TwoHandGoalEngine supports simultaneous 4-finger grip and sequential relay
   assert.equal(cleared.roundCleared, true);
   assert.equal(cleared.sound, 'score');
 
-  // Relay mode
+  // Advanced 2: relay mode
   const relay = new TwoHandGoalEngine(360, 540, 'relay', 'right');
   relay.start(0);
   const r0 = relay.getState();
@@ -216,7 +232,6 @@ test('TwoHandGoalEngine supports simultaneous 4-finger grip and sequential relay
   relay.onPointersChange([pt(1, r0.relayZone.x - 10, r0.relayZone.y), pt(2, r0.relayZone.x + 10, r0.relayZone.y)], 200);
   relay.tick(200);
   assert.equal(relay.tick(360).sound, 'ready');
-  // Lift before switching hand
   relay.onPointersChange([], 400);
   const r1 = relay.getState();
   relay.onPointersChange([pt(3, r1.ball.x - 10, r1.ball.y), pt(4, r1.ball.x + 10, r1.ball.y)], 500);

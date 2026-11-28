@@ -36,6 +36,9 @@ test('mobile home lists all 5 items and navigates without horizontal overflow', 
   await page.locator('[data-nav="home"]').click();
 
   await page.locator('[data-open-game="two-hand"]').click();
+  await expect(page.locator('[data-mode="thumbs"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-mode="four-fingers"]')).toBeVisible();
+  await expect(page.locator('[data-mode="relay"]')).toBeVisible();
   await page.locator('[data-action="start"]').click();
   await expect(page.locator('[data-role="progress"]')).toHaveText('1 / 3 もん');
   await page.locator('[data-nav="home"]').click();

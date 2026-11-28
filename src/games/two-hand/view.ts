@@ -25,12 +25,13 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
     <div class="game-layout">
       <div class="game-status-bar">
         <span class="pill" data-role="progress">1 / 3 もん</span>
-        <span class="status-hint" data-role="hint">両手の親指と人差し指で運ぼう</span>
+        <span class="status-hint" data-role="hint">両手の親指で ボールをゴールへ</span>
       </div>
       <div class="verify-toolbar">
         <div class="segmented" role="group" aria-label="両手の遊び方">
-          <button type="button" class="seg-btn active" data-mode="simultaneous">両手いっしょ（4本）</button>
-          <button type="button" class="seg-btn" data-mode="relay">パスリレー（2本ずつ）</button>
+          <button type="button" class="seg-btn active" data-mode="thumbs">基本：両親指</button>
+          <button type="button" class="seg-btn" data-mode="four-fingers">発展①：4本</button>
+          <button type="button" class="seg-btn" data-mode="relay">発展②：パス</button>
         </div>
       </div>
       <div class="canvas-stage" data-role="canvas-wrap">
@@ -38,8 +39,8 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
         <div class="stage-overlay" data-role="overlay">
           <div class="overlay-card">
             <span class="verify-tag">仮仕様・実機検証版</span>
-            <h3>両手の親指と人差し指で ゴールへ</h3>
-            <p>「両手いっしょ（左右2本ずつ同時につまむ）」と「パスリレー（片手2本で渡して反対の手2本でゴール）」の2パターンを試せます。</p>
+            <h3>両手の親指で ゴールへ</h3>
+            <p>スマホを両手で持ち、左右の親指を同時に置いてボールをゴールへ運びます。上部の切替で発展形（4本／パスリレー）も試せます。</p>
             <button type="button" class="primary-btn" data-action="start">はじめる</button>
           </div>
         </div>
@@ -58,7 +59,7 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
   const engine = new TwoHandGoalEngine(
     rect.width || 360,
     rect.height || 460,
-    'simultaneous',
+    'thumbs',
     ctxArg.settings.handedness,
   );
 
@@ -156,7 +157,8 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
     ctx.save();
     ctx.beginPath();
     ctx.arc(st.goal.x, st.goal.y, st.goal.radius, 0, Math.PI * 2);
-    ctx.fillStyle = st.holdProgress > 0 && (st.mode === 'simultaneous' || st.relayPassed) ? 'rgba(34, 197, 94, 0.18)' : 'rgba(15, 23, 42, 0.05)';
+    ctx.fillStyle =
+      st.holdProgress > 0 && (st.mode !== 'relay' || st.relayPassed) ? 'rgba(34, 197, 94, 0.18)' : 'rgba(15, 23, 42, 0.05)';
     ctx.fill();
     ctx.lineWidth = 4;
     ctx.setLineDash([9, 6]);
@@ -168,7 +170,7 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
     ctx.fillText('ゴール', st.goal.x, st.goal.y - st.goal.radius - 10);
     ctx.restore();
 
-    // Hold progress arc on active target (goal or relayZone)
+    // Hold progress arc on active target
     if (st.holdProgress > 0) {
       const target = st.mode === 'relay' && !st.relayPassed ? st.relayZone : st.goal;
       ctx.save();
@@ -181,29 +183,67 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
       ctx.restore();
     }
 
-    // Left / Right side grip guides in simultaneous mode
-    if (st.mode === 'simultaneous') {
-      const handleOffset = Math.min(72, w * 0.18);
+    // Left / Right side grip guides in thumbs (1 dot each) & four-fingers (2 dots each!) modes
+    if (st.mode === 'thumbs' || st.mode === 'four-fingers') {
+      const handleOffset = Math.min(78, w * 0.2);
       const handles = [
-        { x: st.ball.x - handleOffset, y: st.ball.y, ready: st.leftReady, color: '#2563eb', label: 'ひだり(2本)' },
-        { x: st.ball.x + handleOffset, y: st.ball.y, ready: st.rightReady, color: '#ea580c', label: 'みぎ(2本)' },
+        {
+          x: st.ball.x - handleOffset,
+          y: st.ball.y,
+          ready: st.leftReady,
+          count: st.leftCount,
+          color: '#2563eb',
+          label: st.mode === 'thumbs' ? 'ひだり親指' : 'ひだり 2本',
+        },
+        {
+          x: st.ball.x + handleOffset,
+          y: st.ball.y,
+          ready: st.rightReady,
+          count: st.rightCount,
+          color: '#ea580c',
+          label: st.mode === 'thumbs' ? 'みぎ親指' : 'みぎ 2本',
+        },
       ];
       for (const hInfo of handles) {
+        const ringR = st.mode === 'four-fingers' ? 50 : 42;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(hInfo.x, hInfo.y, 44, 0, Math.PI * 2);
-        ctx.fillStyle = hInfo.ready ? 'rgba(34, 197, 94, 0.18)' : `${hInfo.color}14`;
+        ctx.arc(hInfo.x, hInfo.y, ringR, 0, Math.PI * 2);
+        ctx.fillStyle = hInfo.ready ? 'rgba(34, 197, 94, 0.16)' : `${hInfo.color}12`;
         ctx.fill();
         ctx.lineWidth = hInfo.ready ? 4 : 2.5;
         ctx.strokeStyle = hInfo.ready ? '#16a34a' : hInfo.color;
         ctx.stroke();
+
+        // Draw 1 inner dot for thumbs mode, or 2 inner dots for four-fingers mode so 4-finger requirement is visually obvious!
+        const dotOffsets =
+          st.mode === 'four-fingers'
+            ? [
+                { dx: 0, dy: -19 },
+                { dx: 0, dy: 19 },
+              ]
+            : [{ dx: 0, dy: 0 }];
+        dotOffsets.forEach((off, idx) => {
+          const lit = hInfo.count > idx;
+          ctx.beginPath();
+          ctx.arc(hInfo.x + off.dx, hInfo.y + off.dy, 12, 0, Math.PI * 2);
+          ctx.fillStyle = lit ? '#16a34a' : hInfo.color;
+          ctx.globalAlpha = lit ? 0.95 : 0.45;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        });
+
         ctx.fillStyle = hInfo.ready ? '#15803d' : hInfo.color;
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(hInfo.label, hInfo.x, hInfo.y + 58);
+        ctx.fillText(hInfo.label, hInfo.x, hInfo.y + ringR + 18);
         ctx.restore();
       }
     } else if (!st.carrying) {
+      // Relay mode: show 2 inner dots around the ball so 2-finger pinch is obvious
       ctx.save();
       ctx.beginPath();
       ctx.arc(st.ball.x, st.ball.y, 56, 0, Math.PI * 2);
@@ -211,6 +251,12 @@ export function mountTwoHandGoal(ctxArg: GameMountContext): GameViewController {
       ctx.strokeStyle = '#2563eb';
       ctx.lineWidth = 2.5;
       ctx.stroke();
+      for (const dy of [-22, 22]) {
+        ctx.beginPath();
+        ctx.arc(st.ball.x, st.ball.y + dy, 9, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
+        ctx.fill();
+      }
       ctx.restore();
     }
 

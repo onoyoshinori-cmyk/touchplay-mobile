@@ -2,7 +2,7 @@ import type { Handedness } from '../../core/settings.ts';
 import type { TouchPoint } from '../../core/touch-tracker.ts';
 import { clampToSafeArea, DEFAULT_SAFE_MARGINS } from '../../core/touch-tracker.ts';
 
-export type TwoHandMode = 'simultaneous' | 'relay';
+export type TwoHandMode = 'thumbs' | 'four-fingers' | 'relay';
 
 export interface TwoHandRoundRecord {
   round: number;
@@ -21,8 +21,9 @@ export interface TwoHandState {
   ball: { x: number; y: number; radius: number };
   relayZone: { x: number; y: number; radius: number };
   goal: { x: number; y: number; radius: number };
-  leftPinchCount: number;
-  rightPinchCount: number;
+  leftCount: number;
+  rightCount: number;
+  requiredPerSide: number;
   leftReady: boolean;
   rightReady: boolean;
   carrying: boolean;
@@ -41,7 +42,7 @@ export class TwoHandGoalEngine {
   readonly totalRounds = 3;
   private width = 360;
   private height = 540;
-  private mode: TwoHandMode = 'simultaneous';
+  private mode: TwoHandMode = 'thumbs';
   private handedness: Handedness = 'right';
   private phase: 'idle' | 'playing' | 'complete' = 'idle';
   private round = 1;
@@ -61,7 +62,7 @@ export class TwoHandGoalEngine {
   private records: TwoHandRoundRecord[] = [];
   private latestPoints: readonly TouchPoint[] = [];
 
-  constructor(width = 360, height = 540, mode: TwoHandMode = 'simultaneous', handedness: Handedness = 'right') {
+  constructor(width = 360, height = 540, mode: TwoHandMode = 'thumbs', handedness: Handedness = 'right') {
     this.width = Math.max(240, width);
     this.height = Math.max(280, height);
     this.mode = mode;
@@ -105,17 +106,15 @@ export class TwoHandGoalEngine {
     const usableW = this.width - DEFAULT_SAFE_MARGINS.left - DEFAULT_SAFE_MARGINS.right;
     const usableH = this.height - DEFAULT_SAFE_MARGINS.top - DEFAULT_SAFE_MARGINS.bottom;
     const cx = DEFAULT_SAFE_MARGINS.left + usableW * 0.5;
-    const goalOffsets = [0, -usableW * 0.2, usableW * 0.2];
+    const goalOffsets = [0, -usableW * 0.18, usableW * 0.18];
     const gx = cx + goalOffsets[(round - 1) % goalOffsets.length];
-    const gy = DEFAULT_SAFE_MARGINS.top + usableH * 0.18;
+    const gy = DEFAULT_SAFE_MARGINS.top + usableH * (this.mode === 'thumbs' ? 0.22 : 0.18);
     const gClamped = clampToSafeArea(gx, gy, this.width, this.height, this.goal.radius, DEFAULT_SAFE_MARGINS);
     this.goal.x = gClamped.x;
     this.goal.y = gClamped.y;
 
-    const rx = this.mode === 'relay' ? cx : cx;
-    const ry = DEFAULT_SAFE_MARGINS.top + usableH * 0.48;
-    this.relayZone.x = rx;
-    this.relayZone.y = ry;
+    this.relayZone.x = cx;
+    this.relayZone.y = DEFAULT_SAFE_MARGINS.top + usableH * 0.48;
   }
 
   private layoutRound(round: number): void {
@@ -126,7 +125,7 @@ export class TwoHandGoalEngine {
       this.mode === 'relay'
         ? DEFAULT_SAFE_MARGINS.left + usableW * (this.handedness === 'right' ? 0.22 : 0.78)
         : DEFAULT_SAFE_MARGINS.left + usableW * 0.5;
-    const startY = DEFAULT_SAFE_MARGINS.top + usableH * 0.76;
+    const startY = DEFAULT_SAFE_MARGINS.top + usableH * (this.mode === 'thumbs' ? 0.7 : 0.76);
     const b = clampToSafeArea(startX, startY, this.width, this.height, this.ball.radius, DEFAULT_SAFE_MARGINS);
     this.ball.x = b.x;
     this.ball.y = b.y;
@@ -153,50 +152,63 @@ export class TwoHandGoalEngine {
     this.layoutRound(round);
   }
 
-  private findClosestPair(candidates: readonly TouchPoint[], targetX: number, targetY: number, maxRadius: number): number[] {
+  private findClosest(candidates: readonly TouchPoint[], targetX: number, targetY: number, maxRadius: number, count: number): number[] {
     const near = candidates
       .filter((p) => Math.hypot(p.x - targetX, p.y - targetY) <= maxRadius)
       .sort((a, b) => Math.hypot(a.x - targetX, a.y - targetY) - Math.hypot(b.x - targetX, b.y - targetY));
-    if (near.length < 2) return [];
-    const span = Math.hypot(near[0].x - near[1].x, near[0].y - near[1].y);
-    if (span > 155) return [];
-    return [near[0].id, near[1].id];
+    if (near.length < count) return near.map((p) => p.id);
+    if (count === 2) {
+      const span = Math.hypot(near[0].x - near[1].x, near[0].y - near[1].y);
+      if (span > 165) return [near[0].id];
+    }
+    return near.slice(0, count).map((p) => p.id);
+  }
+
+  private centroid(ids: readonly number[], points: readonly TouchPoint[]): { x: number; y: number } {
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    for (const id of ids) {
+      const p = points.find((pt) => pt.id === id);
+      if (p) {
+        sx += p.x;
+        sy += p.y;
+        n += 1;
+      }
+    }
+    return n > 0 ? { x: sx / n, y: sy / n } : { x: this.ball.x, y: this.ball.y };
   }
 
   onPointersChange(points: readonly TouchPoint[], nowMs: number): TwoHandStepResult {
     this.latestPoints = points;
     if (this.phase !== 'playing') return {};
 
-    if (this.mode === 'simultaneous') {
-      const wasCarrying = this.leftIds.length === 2 && this.rightIds.length === 2;
+    if (this.mode === 'thumbs' || this.mode === 'four-fingers') {
+      const req = this.mode === 'thumbs' ? 1 : 2;
+      const wasCarrying = this.leftIds.length === req && this.rightIds.length === req;
+
       this.leftIds = this.leftIds.filter((id) => points.some((p) => p.id === id));
       this.rightIds = this.rightIds.filter((id) => points.some((p) => p.id === id));
 
-      const handleOffset = Math.min(72, this.width * 0.18);
-      if (this.leftIds.length < 2) {
-        const leftCandidates = points.filter((p) => !this.rightIds.includes(p.id) && p.x <= this.ball.x + 28);
-        const pair = this.findClosestPair(leftCandidates, this.ball.x - handleOffset, this.ball.y, 130);
-        if (pair.length === 2) this.leftIds = pair;
+      const handleOffset = Math.min(78, this.width * 0.2);
+      if (this.leftIds.length < req) {
+        const leftCandidates = points.filter((p) => !this.rightIds.includes(p.id) && p.x <= this.ball.x + 24);
+        this.leftIds = this.findClosest(leftCandidates, this.ball.x - handleOffset, this.ball.y, 130, req);
       }
-      if (this.rightIds.length < 2) {
-        const rightCandidates = points.filter((p) => !this.leftIds.includes(p.id) && p.x >= this.ball.x - 28);
-        const pair = this.findClosestPair(rightCandidates, this.ball.x + handleOffset, this.ball.y, 130);
-        if (pair.length === 2) this.rightIds = pair;
+      if (this.rightIds.length < req) {
+        const rightCandidates = points.filter((p) => !this.leftIds.includes(p.id) && p.x >= this.ball.x - 24);
+        this.rightIds = this.findClosest(rightCandidates, this.ball.x + handleOffset, this.ball.y, 130, req);
       }
 
-      const nowCarrying = this.leftIds.length === 2 && this.rightIds.length === 2;
+      const nowCarrying = this.leftIds.length === req && this.rightIds.length === req;
       if (wasCarrying && !nowCarrying) {
         this.regrabCount += 1;
         this.holdSinceMs = null;
       }
 
       if (nowCarrying) {
-        const lp0 = points.find((p) => p.id === this.leftIds[0])!;
-        const lp1 = points.find((p) => p.id === this.leftIds[1])!;
-        const rp0 = points.find((p) => p.id === this.rightIds[0])!;
-        const rp1 = points.find((p) => p.id === this.rightIds[1])!;
-        const leftMid = { x: (lp0.x + lp1.x) / 2, y: (lp0.y + lp1.y) / 2 };
-        const rightMid = { x: (rp0.x + rp1.x) / 2, y: (rp0.y + rp1.y) / 2 };
+        const leftMid = this.centroid(this.leftIds, points);
+        const rightMid = this.centroid(this.rightIds, points);
         const center = clampToSafeArea(
           (leftMid.x + rightMid.x) / 2,
           (leftMid.y + rightMid.y) / 2,
@@ -233,9 +245,9 @@ export class TwoHandGoalEngine {
     const wasCarrying = this.relayIds.length === 2;
     this.relayIds = this.relayIds.filter((id) => points.some((p) => p.id === id));
     if (this.relayIds.length < 2) {
-      const pair = this.findClosestPair(points, this.ball.x, this.ball.y, 115);
-      if (pair.length === 2) {
-        this.relayIds = pair;
+      const found = this.findClosest(points, this.ball.x, this.ball.y, 115, 2);
+      if (found.length === 2) {
+        this.relayIds = found;
       }
     }
     const nowCarrying = this.relayIds.length === 2;
@@ -245,16 +257,8 @@ export class TwoHandGoalEngine {
     }
 
     if (nowCarrying) {
-      const p0 = points.find((p) => p.id === this.relayIds[0])!;
-      const p1 = points.find((p) => p.id === this.relayIds[1])!;
-      const next = clampToSafeArea(
-        (p0.x + p1.x) / 2,
-        (p0.y + p1.y) / 2,
-        this.width,
-        this.height,
-        this.ball.radius,
-        DEFAULT_SAFE_MARGINS,
-      );
+      const mid = this.centroid(this.relayIds, points);
+      const next = clampToSafeArea(mid.x, mid.y, this.width, this.height, this.ball.radius, DEFAULT_SAFE_MARGINS);
       this.ball.x = next.x;
       this.ball.y = next.y;
       if (!wasCarrying) return { sound: 'grab' };
@@ -269,8 +273,9 @@ export class TwoHandGoalEngine {
   }
 
   private isGoalMet(): boolean {
-    if (this.mode === 'simultaneous') {
-      if (this.leftIds.length < 2 || this.rightIds.length < 2) return false;
+    if (this.mode === 'thumbs' || this.mode === 'four-fingers') {
+      const req = this.mode === 'thumbs' ? 1 : 2;
+      if (this.leftIds.length < req || this.rightIds.length < req) return false;
       return Math.hypot(this.ball.x - this.goal.x, this.ball.y - this.goal.y) <= this.goal.radius + 10;
     }
     if (this.relayIds.length < 2) return false;
@@ -312,24 +317,39 @@ export class TwoHandGoalEngine {
   }
 
   getState(nowMs = performance.now()): TwoHandState {
-    const leftReady = this.leftIds.length === 2;
-    const rightReady = this.rightIds.length === 2;
-    const carrying = this.mode === 'simultaneous' ? leftReady && rightReady : this.relayIds.length === 2;
+    const req = this.mode === 'thumbs' ? 1 : 2;
+    const leftCount =
+      this.mode === 'relay' ? (this.relayStep === 'first' ? this.relayIds.length : 0) : this.leftIds.length;
+    const rightCount =
+      this.mode === 'relay' ? (this.relayStep === 'second' ? this.relayIds.length : 0) : this.rightIds.length;
+    const leftReady = this.mode === 'relay' ? false : leftCount >= req;
+    const rightReady = this.mode === 'relay' ? false : rightCount >= req;
+    const carrying = this.mode === 'relay' ? this.relayIds.length === 2 : leftReady && rightReady;
     const holdProgress =
       this.phase === 'playing' && this.holdSinceMs !== null
         ? Math.max(0, Math.min(1, (nowMs - this.holdSinceMs) / 140))
         : 0;
 
     let guidance = '';
-    if (this.mode === 'simultaneous') {
+    if (this.mode === 'thumbs') {
       if (!leftReady && !rightReady) {
-        guidance = '左右それぞれの「2本ゆび」で ボールのわきをつまもう';
+        guidance = 'スマホを両手で持って 左右の親指を「●」におこう';
       } else if (!leftReady) {
-        guidance = '右手OK！ 左手も 親指と人差し指の2本でつまもう';
+        guidance = 'みぎ親指OK！ ひだりの親指もおこう';
       } else if (!rightReady) {
-        guidance = '左手OK！ 右手も 親指と人差し指の2本でつまもう';
+        guidance = 'ひだり親指OK！ みぎの親指もおこう';
       } else {
-        guidance = 'そのまま 両手をいっしょに動かして ゴール〇へ運ぼう！';
+        guidance = 'そのまま 両手の親指をそろえて ゴール〇へ運ぼう！';
+      }
+    } else if (this.mode === 'four-fingers') {
+      if (!leftReady && !rightReady) {
+        guidance = '左右の円にある「2つの●」に それぞれ2本ずつおこう（計4本）';
+      } else if (!leftReady) {
+        guidance = `みぎOK！ ひだりも2つの●に2本おこう（いま ${leftCount}/2）`;
+      } else if (!rightReady) {
+        guidance = `ひだりOK！ みぎも2つの●に2本おこう（いま ${rightCount}/2）`;
+      } else {
+        guidance = '4本そろった！ いっしょに動かして ゴール〇へ運ぼう！';
       }
     } else {
       if (this.waitingHandSwitch) {
@@ -345,18 +365,8 @@ export class TwoHandGoalEngine {
       }
     }
 
-    const leftPinchCount =
-      this.mode === 'simultaneous'
-        ? this.leftIds.length
-        : this.relayStep === 'first'
-          ? this.relayIds.length
-          : 0;
-    const rightPinchCount =
-      this.mode === 'simultaneous'
-        ? this.rightIds.length
-        : this.relayStep === 'second'
-          ? this.relayIds.length
-          : 0;
+    // Also include active pointer presence hint for unused variable safety
+    void this.latestPoints;
 
     return {
       phase: this.phase,
@@ -368,8 +378,9 @@ export class TwoHandGoalEngine {
       ball: { ...this.ball },
       relayZone: { ...this.relayZone },
       goal: { ...this.goal },
-      leftPinchCount: Math.max(leftPinchCount, this.latestPoints.filter((p) => p.x < this.ball.x).length > 0 && !leftReady ? 1 : leftPinchCount),
-      rightPinchCount: Math.max(rightPinchCount, this.latestPoints.filter((p) => p.x >= this.ball.x).length > 0 && !rightReady ? 1 : rightPinchCount),
+      leftCount,
+      rightCount,
+      requiredPerSide: req,
       leftReady,
       rightReady,
       carrying,
