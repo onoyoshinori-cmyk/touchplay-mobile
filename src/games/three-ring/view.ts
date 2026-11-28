@@ -1,0 +1,285 @@
+import { TouchTracker } from '../../core/touch-tracker.ts';
+import type { GameMountContext, GameViewController } from '../swipe-match/view.ts';
+import { ThreeRingEngine, type ThreeRingMode } from './engine.ts';
+
+function setupCanvas(canvas: HTMLCanvasElement, host: HTMLElement) {
+  const rect = host.getBoundingClientRect();
+  const w = Math.max(240, rect.width);
+  const h = Math.max(280, rect.height);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.round(w * dpr);
+  const ch = Math.round(h * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+  }
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w, h, ctx };
+}
+
+export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
+  const { stageHost, audio, onCelebrate, onExit } = ctxArg;
+
+  stageHost.innerHTML = `
+    <div class="game-layout">
+      <div class="game-status-bar">
+        <span class="pill" data-role="progress">じゅんび中</span>
+        <span class="status-hint" data-role="hint">3本のゆびを おいてみよう</span>
+      </div>
+      <div class="verify-toolbar">
+        <div class="segmented" role="group" aria-label="出し入れの方式">
+          <button type="button" class="seg-btn active" data-mode="together">いっせい出し入れ</button>
+          <button type="button" class="seg-btn" data-mode="one-by-one">1本ずつ出し入れ</button>
+        </div>
+        <div class="toolbar-row">
+          <label class="inline-slider">
+            <span>待機まる許容幅: <strong data-role="anchor-val">50</strong>px</span>
+            <input type="range" min="34" max="80" step="2" value="50" data-role="anchor-slider" />
+          </label>
+          <button type="button" class="mini-btn" data-action="recalibrate">3点おきなおす</button>
+        </div>
+      </div>
+      <div class="canvas-stage" data-role="canvas-wrap">
+        <canvas class="play-canvas" data-role="canvas"></canvas>
+        <div class="stage-overlay" data-role="overlay">
+          <div class="overlay-card">
+            <span class="verify-tag">実機検証版</span>
+            <h3>三色の●を 〇に出し入れ</h3>
+            <p>最初に子どもが楽に置いた3本の位置が出発点になります。途中で指が離れても、同じ所から再開できます。</p>
+            <p class="note-warn">※Android等で「3本指スクリーンショット」が反応する場合は端末設定でOFFにしてお試しください。</p>
+            <button type="button" class="primary-btn" data-action="start">3本のゆびをおいてはじめる</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const canvasWrap = stageHost.querySelector<HTMLElement>('[data-role="canvas-wrap"]')!;
+  const canvas = stageHost.querySelector<HTMLCanvasElement>('[data-role="canvas"]')!;
+  const overlay = stageHost.querySelector<HTMLElement>('[data-role="overlay"]')!;
+  const progressEl = stageHost.querySelector<HTMLElement>('[data-role="progress"]')!;
+  const hintEl = stageHost.querySelector<HTMLElement>('[data-role="hint"]')!;
+  const anchorSlider = stageHost.querySelector<HTMLInputElement>('[data-role="anchor-slider"]')!;
+  const anchorVal = stageHost.querySelector<HTMLElement>('[data-role="anchor-val"]')!;
+  const modeBtns = stageHost.querySelectorAll<HTMLButtonElement>('[data-mode]');
+  const recalibBtn = stageHost.querySelector<HTMLButtonElement>('[data-action="recalibrate"]')!;
+
+  const rect = canvasWrap.getBoundingClientRect();
+  const engine = new ThreeRingEngine(rect.width || 360, rect.height || 450, 'together');
+
+  let rafId = 0;
+
+  const showComplete = () => {
+    const st = engine.getState();
+    overlay.hidden = false;
+    overlay.innerHTML = `
+      <div class="overlay-card">
+        <div class="celebrate-badge">🎉 3回 クリア！</div>
+        <h3>3本のゆび じょうずだね</h3>
+        <p class="result-meta">
+          待機まる維持成功: ${st.metrics.anchorHeldCount}回 /
+          枠外ズレ: ${st.metrics.anchorDriftCount}回 /
+          離脱再開: ${st.metrics.liftPauseCount}回
+        </p>
+        <p class="note-sub">※どの指（親指・人差し指・中指）を使ったかは支援者の観察で確認してください。</p>
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" data-action="restart">もういちど</button>
+          <button type="button" class="ghost-btn" data-action="home">ほかのあそび</button>
+        </div>
+      </div>
+    `;
+  };
+
+  const handleStep = (res: ReturnType<ThreeRingEngine['tick']>) => {
+    if (res.sound) audio.play(res.sound);
+    if (res.allCleared) {
+      onCelebrate();
+      showComplete();
+    }
+  };
+
+  const tracker = new TouchTracker(canvas, (snap) => {
+    void audio.unlock();
+    handleStep(engine.onPointersChange(snap.points, snap.atMs));
+  });
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode as ThreeRingMode;
+      modeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      engine.setMode(mode);
+      audio.play('tap');
+    });
+  });
+
+  anchorSlider.addEventListener('input', () => {
+    const val = Number(anchorSlider.value);
+    engine.setAnchorRadiusPx(val);
+    anchorVal.textContent = String(val);
+  });
+
+  recalibBtn.addEventListener('click', () => {
+    overlay.hidden = true;
+    engine.startCalibration();
+    audio.play('tap');
+  });
+
+  overlay.addEventListener('click', async (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'start') {
+      await audio.unlock();
+      overlay.hidden = true;
+      engine.startCalibration();
+      audio.play('tap');
+    } else if (btn.dataset.action === 'restart') {
+      await audio.unlock();
+      overlay.hidden = true;
+      engine.restartWithCurrentHomes();
+      audio.play('go');
+    } else if (btn.dataset.action === 'home') {
+      onExit();
+    }
+  });
+
+  const ro = new ResizeObserver(() => {
+    const { w, h } = setupCanvas(canvas, canvasWrap);
+    engine.resize(w, h);
+  });
+  ro.observe(canvasWrap);
+
+  const render = (now: number) => {
+    handleStep(engine.tick(now));
+    const { w, h, ctx } = setupCanvas(canvas, canvasWrap);
+    const st = engine.getState(now);
+    const pts = tracker.getPoints();
+
+    if (st.phase === 'calibrating') {
+      progressEl.textContent = `3本おき (${st.fingerCount}/3)`;
+    } else if (st.phase === 'complete') {
+      progressEl.textContent = `${st.metrics.totalCycles} / ${st.metrics.totalCycles} クリア！`;
+    } else {
+      progressEl.textContent = `${st.metrics.cyclesCompleted} / ${st.metrics.totalCycles} かい`;
+    }
+    hintEl.textContent = st.guidance;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Central big circle 〇
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(st.centerRing.x, st.centerRing.y, st.centerRing.radius, 0, Math.PI * 2);
+    const allInCenter = st.slots.every((s) => s.inCenter);
+    ctx.fillStyle = allInCenter ? 'rgba(34, 197, 94, 0.14)' : 'rgba(15, 23, 42, 0.04)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.setLineDash([10, 7]);
+    ctx.strokeStyle = allInCenter ? '#16a34a' : '#475569';
+    ctx.stroke();
+    ctx.restore();
+
+    if (st.phase === 'calibrating') {
+      // Show touch rings and calibration progress
+      for (const p of pts) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.16)';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#3b82f6';
+        ctx.stroke();
+        if (st.calibrationProgress > 0) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 42, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * st.calibrationProgress);
+          ctx.strokeStyle = '#16a34a';
+          ctx.lineWidth = 5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else {
+      // Home rings + colored dots
+      for (const slot of st.slots) {
+        const isTargetInOneByOne = st.mode === 'one-by-one' && slot.index === st.activeSlotIndex;
+        // Home tolerance circle
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(slot.homeX, slot.homeY, st.anchorRadiusPx, 0, Math.PI * 2);
+        ctx.fillStyle = slot.inHome ? `${slot.color}18` : 'rgba(148, 163, 184, 0.12)';
+        ctx.fill();
+        ctx.lineWidth = isTargetInOneByOne ? 2 : 3;
+        ctx.setLineDash(isTargetInOneByOne ? [5, 5] : []);
+        ctx.strokeStyle = slot.inHome ? slot.color : '#94a3b8';
+        ctx.stroke();
+        ctx.restore();
+
+        // Guide line if active in one-by-one or together
+        if (st.phase === 'playing' && (st.mode === 'together' || isTargetInOneByOne)) {
+          ctx.save();
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = `${slot.color}55`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(slot.dotX, slot.dotY);
+          if (st.subStep === 'in') ctx.lineTo(st.centerRing.x, st.centerRing.y);
+          else ctx.lineTo(slot.homeX, slot.homeY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Colored dot ● + outer halo so visible under fingertip
+        ctx.save();
+        if (slot.pointerId !== null) {
+          ctx.beginPath();
+          ctx.arc(slot.dotX, slot.dotY, 40, 0, Math.PI * 2);
+          ctx.strokeStyle = slot.color;
+          ctx.lineWidth = isTargetInOneByOne ? 5 : 2.5;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(slot.dotX, slot.dotY, 26, 0, Math.PI * 2);
+        ctx.fillStyle = slot.color;
+        ctx.globalAlpha = slot.pointerId !== null ? 1 : 0.45;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (st.holdProgress > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(
+          st.centerRing.x,
+          st.centerRing.y,
+          st.centerRing.radius + 10,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * st.holdProgress,
+        );
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    rafId = requestAnimationFrame(render);
+  };
+
+  rafId = requestAnimationFrame(render);
+
+  return {
+    onSettingsChange() {
+      // No settings override needed mid-run.
+    },
+    destroy() {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      tracker.destroy();
+    },
+  };
+}
