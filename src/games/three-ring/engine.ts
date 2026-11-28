@@ -15,6 +15,7 @@ export interface ColorSlot {
   pointerId: number | null;
   inCenter: boolean;
   inHome: boolean;
+  mergedInCenter: boolean;
 }
 
 export interface ThreeRingMetrics {
@@ -61,9 +62,10 @@ export class ThreeRingEngine {
   private subStep: 'in' | 'out' = 'in';
   private activeSlotIndex = 0;
   private cyclesCompleted = 0;
-  private anchorRadiusPx = 50;
+  private anchorRadiusPx = 60;
+  private customCenterRadiusPx: number | null = null;
 
-  private centerRing = { x: 180, y: 180, radius: 74 };
+  private centerRing = { x: 180, y: 180, radius: 100 };
   private slots: ColorSlot[] = SLOT_DEFS.map((def, index) => ({
     index,
     label: def.label,
@@ -75,6 +77,7 @@ export class ThreeRingEngine {
     pointerId: null,
     inCenter: false,
     inHome: true,
+    mergedInCenter: false,
   }));
 
   private calibCandidateStartMs: number | null = null;
@@ -82,6 +85,7 @@ export class ThreeRingEngine {
   private holdSinceMs: number | null = null;
   private fingerCount = 0;
   private anchorWasOut = false;
+  private mergedInCurrentCycle = false;
 
   private anchorHeldCount = 0;
   private anchorDriftCount = 0;
@@ -100,7 +104,16 @@ export class ThreeRingEngine {
   }
 
   setAnchorRadiusPx(px: number): void {
-    this.anchorRadiusPx = Math.max(32, Math.min(82, Math.round(px)));
+    this.anchorRadiusPx = Math.max(36, Math.min(95, Math.round(px)));
+  }
+
+  setCenterRadiusPx(px: number | null): void {
+    this.customCenterRadiusPx = px === null ? null : Math.max(65, Math.min(140, Math.round(px)));
+    this.resize(this.width, this.height);
+  }
+
+  getDefaultCenterRadiusPx(): number {
+    return Math.round(Math.max(88, Math.min(126, Math.min(this.width, this.height) * 0.26)));
   }
 
   resize(width: number, height: number): void {
@@ -108,10 +121,10 @@ export class ThreeRingEngine {
     const oldH = this.height;
     this.width = Math.max(240, width);
     this.height = Math.max(280, height);
-    const radius = Math.max(58, Math.min(84, Math.min(this.width, this.height) * 0.17));
+    const radius = this.customCenterRadiusPx ?? this.getDefaultCenterRadiusPx();
     this.centerRing = {
       x: this.width * 0.5,
-      y: Math.max(DEFAULT_SAFE_MARGINS.top + radius + 12, this.height * 0.34),
+      y: Math.max(DEFAULT_SAFE_MARGINS.top + radius + 8, this.height * 0.32),
       radius,
     };
     const sx = this.width / oldW;
@@ -139,8 +152,10 @@ export class ThreeRingEngine {
     this.anchorDriftCount = 0;
     this.liftPauseCount = 0;
     this.anchorWasOut = false;
+    this.mergedInCurrentCycle = false;
     for (const s of this.slots) {
       s.pointerId = null;
+      s.mergedInCenter = false;
     }
   }
 
@@ -172,16 +187,18 @@ export class ThreeRingEngine {
     this.anchorDriftCount = 0;
     this.liftPauseCount = 0;
     this.anchorWasOut = false;
+    this.mergedInCurrentCycle = false;
     for (const s of this.slots) {
       s.pointerId = null;
       s.dotX = s.homeX;
       s.dotY = s.homeY;
       s.inCenter = false;
       s.inHome = true;
+      s.mergedInCenter = false;
     }
   }
 
-  private applyHomes(pts: readonly { x: number; y: number }[]): void {
+  private applyHomes(pts: readonly { id?: number; x: number; y: number }[]): void {
     const sorted = [...pts].sort((a, b) => a.x - b.x);
     sorted.forEach((p, idx) => {
       const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 34, DEFAULT_SAFE_MARGINS);
@@ -189,10 +206,39 @@ export class ThreeRingEngine {
       this.slots[idx].homeY = clamped.y;
       this.slots[idx].dotX = clamped.x;
       this.slots[idx].dotY = clamped.y;
-      this.slots[idx].pointerId = null;
+      this.slots[idx].pointerId = p.id ?? null;
       this.slots[idx].inCenter = false;
       this.slots[idx].inHome = true;
+      this.slots[idx].mergedInCenter = false;
     });
+  }
+
+  private matchThreePointersToHomes(points: readonly TouchPoint[]): void {
+    const three = points.slice(0, 3);
+    const perms: readonly [number, number, number][] = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    let bestPerm = perms[0];
+    let bestCost = Infinity;
+    for (const perm of perms) {
+      const cost =
+        Math.hypot(three[perm[0]].x - this.slots[0].homeX, three[perm[0]].y - this.slots[0].homeY) +
+        Math.hypot(three[perm[1]].x - this.slots[1].homeX, three[perm[1]].y - this.slots[1].homeY) +
+        Math.hypot(three[perm[2]].x - this.slots[2].homeX, three[perm[2]].y - this.slots[2].homeY);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestPerm = perm;
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      this.slots[i].pointerId = three[bestPerm[i]].id;
+      this.slots[i].mergedInCenter = false;
+    }
   }
 
   onPointersChange(points: readonly TouchPoint[], nowMs: number): ThreeRingStepResult {
@@ -230,14 +276,27 @@ export class ThreeRingEngine {
 
     if (this.phase !== 'playing' && this.phase !== 'paused_lift') return {};
 
-    // Reconcile existing pointerIds.
+    // Reconcile existing pointerIds; detect capacitive touch merge inside centerRing in together mode.
     for (const s of this.slots) {
       if (s.pointerId !== null && !points.some((p) => p.id === s.pointerId)) {
+        const wasNearCenter =
+          Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius + 24;
+        const nearActivePoint = points.some((p) => Math.hypot(p.x - s.dotX, p.y - s.dotY) <= 95);
+        if (this.mode === 'together' && this.subStep === 'in' && wasNearCenter && nearActivePoint) {
+          s.mergedInCenter = true;
+          this.mergedInCurrentCycle = true;
+        }
         s.pointerId = null;
       }
     }
 
-    // Assign unassigned pointers to nearest unassigned slot (within generous 85px or nearest).
+    // After a touch merge in together mode, remap returning 3 pointers cleanly to the 3 home circles.
+    if (this.mode === 'together' && this.subStep === 'out' && this.mergedInCurrentCycle && points.length >= 3) {
+      this.matchThreePointersToHomes(points);
+      this.mergedInCurrentCycle = false;
+    }
+
+    // Assign unassigned pointers to nearest unassigned slot.
     const freePointers = points.filter((p) => !this.slots.some((s) => s.pointerId === p.id));
     for (const p of freePointers) {
       let bestSlot: ColorSlot | null = null;
@@ -252,12 +311,14 @@ export class ThreeRingEngine {
           bestSlot = s;
         }
       }
-      if (bestSlot && bestDist <= 95) {
+      if (bestSlot && (bestDist <= 160 || (this.mode === 'together' && points.length >= 2))) {
         bestSlot.pointerId = p.id;
+        bestSlot.mergedInCenter = false;
       }
     }
 
     // Update dot coordinates for attached pointers.
+    const activeLeader = this.slots.find((s) => s.pointerId !== null && s.inCenter);
     for (const s of this.slots) {
       if (s.pointerId !== null) {
         const p = points.find((pt) => pt.id === s.pointerId);
@@ -265,20 +326,35 @@ export class ThreeRingEngine {
           const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 26, DEFAULT_SAFE_MARGINS);
           s.dotX = clamped.x;
           s.dotY = clamped.y;
+          s.mergedInCenter = false;
         }
+      } else if (s.mergedInCenter && activeLeader) {
+        // Keep merged dot following the remaining active finger inside the center ring.
+        const sector = this.getTargetInCenterPoint(s.index);
+        s.dotX = activeLeader.dotX * 0.5 + sector.x * 0.5;
+        s.dotY = activeLeader.dotY * 0.5 + sector.y * 0.5;
+      } else if (s.mergedInCenter && points.length === 0) {
+        s.mergedInCenter = false;
       }
-      s.inCenter = Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius - 8;
+      s.inCenter =
+        s.mergedInCenter ||
+        Math.hypot(s.dotX - this.centerRing.x, s.dotY - this.centerRing.y) <= this.centerRing.radius + 10;
       s.inHome = Math.hypot(s.dotX - s.homeX, s.dotY - s.homeY) <= this.anchorRadiusPx;
     }
 
-    const allAttached = this.slots.every((s) => s.pointerId !== null);
-    if (this.phase === 'playing' && !allAttached) {
-      this.phase = 'paused_lift';
-      this.holdSinceMs = null;
-      this.liftPauseCount += 1;
-      return {};
+    const allSatisfiedAttachment = this.slots.every(
+      (s) => s.pointerId !== null || (this.mode === 'together' && this.subStep === 'in' && s.mergedInCenter),
+    );
+    if (this.phase === 'playing' && !allSatisfiedAttachment) {
+      // During 'out' in together mode, allow fingers separating from a merge without counting a lift pause if >=1 finger is down.
+      if (!(this.mode === 'together' && this.subStep === 'out' && points.length >= 1 && points.length < 3)) {
+        this.phase = 'paused_lift';
+        this.holdSinceMs = null;
+        this.liftPauseCount += 1;
+        return {};
+      }
     }
-    if (this.phase === 'paused_lift' && allAttached) {
+    if (this.phase === 'paused_lift' && allSatisfiedAttachment) {
       this.phase = 'playing';
       return { sound: 'grab' };
     }
@@ -293,6 +369,18 @@ export class ThreeRingEngine {
       }
     }
     return {};
+  }
+
+  getTargetInCenterPoint(slotIndex: number): { x: number; y: number } {
+    const slot = this.slots[slotIndex];
+    const dx = slot.homeX - this.centerRing.x;
+    const dy = slot.homeY - this.centerRing.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const offset = this.centerRing.radius * 0.44;
+    return {
+      x: this.centerRing.x + (dx / len) * offset,
+      y: this.centerRing.y + (dy / len) * offset,
+    };
   }
 
   tick(nowMs: number): ThreeRingStepResult {
@@ -314,8 +402,10 @@ export class ThreeRingEngine {
       return {};
     }
 
-    const allAttached = this.slots.every((s) => s.pointerId !== null);
-    if (!allAttached) {
+    const allReady = this.slots.every(
+      (s) => s.pointerId !== null || (this.mode === 'together' && this.subStep === 'in' && s.mergedInCenter),
+    );
+    if (!allReady) {
       this.holdSinceMs = null;
       return {};
     }
@@ -338,15 +428,17 @@ export class ThreeRingEngine {
     }
 
     this.holdSinceMs ??= nowMs;
-    if (nowMs - this.holdSinceMs < 170) return {};
+    if (nowMs - this.holdSinceMs < 120) return {};
 
     this.holdSinceMs = null;
     if (this.mode === 'together') {
       if (this.subStep === 'in') {
         this.subStep = 'out';
+        for (const s of this.slots) s.mergedInCenter = false;
         return { sound: 'grab' };
       }
       this.subStep = 'in';
+      this.mergedInCurrentCycle = false;
       this.cyclesCompleted += 1;
       if (this.cyclesCompleted >= this.totalCycles) {
         this.phase = 'complete';
@@ -382,7 +474,7 @@ export class ThreeRingEngine {
         : 0;
     const holdProgress =
       this.phase === 'playing' && this.holdSinceMs !== null
-        ? Math.max(0, Math.min(1, (nowMs - this.holdSinceMs) / 170))
+        ? Math.max(0, Math.min(1, (nowMs - this.holdSinceMs) / 120))
         : 0;
 
     let guidance = '';
@@ -395,10 +487,14 @@ export class ThreeRingEngine {
       guidance = 'ゆびが はなれたよ！ 3つの●の上に ゆびをもどしてね';
     } else if (this.phase === 'playing') {
       if (this.mode === 'together') {
-        guidance =
-          this.subStep === 'in'
-            ? '3つの●を いっしょに 真ん中の〇へ いれよう！'
-            : '3つの●を 元の場所へ そろえて もどそう！';
+        if (this.subStep === 'in') {
+          guidance = '3つの●を いっしょに 真ん中の〇へ いれよう！';
+        } else {
+          const allAttached = this.slots.every((s) => s.pointerId !== null);
+          guidance = allAttached
+            ? '3つの●を 元の場所へ そろえて もどそう！'
+            : 'ゆびを 3本にひらいて 元のまるへ もどそう！';
+        }
       } else {
         const active = this.slots[this.activeSlotIndex];
         const anchorsOut = this.slots.some((s) => s.index !== this.activeSlotIndex && !s.inHome);

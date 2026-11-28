@@ -34,8 +34,14 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
         </div>
         <div class="toolbar-row">
           <label class="inline-slider">
-            <span>待機まる許容幅: <strong data-role="anchor-val">50</strong>px</span>
-            <input type="range" min="34" max="80" step="2" value="50" data-role="anchor-slider" />
+            <span>目標〇の大きさ: <strong data-role="center-val">100</strong>px</span>
+            <input type="range" min="65" max="140" step="2" value="100" data-role="center-slider" />
+          </label>
+        </div>
+        <div class="toolbar-row">
+          <label class="inline-slider">
+            <span>待機まる許容幅: <strong data-role="anchor-val">60</strong>px</span>
+            <input type="range" min="36" max="95" step="2" value="60" data-role="anchor-slider" />
           </label>
           <button type="button" class="mini-btn" data-action="recalibrate">3点おきなおす</button>
         </div>
@@ -62,11 +68,16 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
   const hintEl = stageHost.querySelector<HTMLElement>('[data-role="hint"]')!;
   const anchorSlider = stageHost.querySelector<HTMLInputElement>('[data-role="anchor-slider"]')!;
   const anchorVal = stageHost.querySelector<HTMLElement>('[data-role="anchor-val"]')!;
+  const centerSlider = stageHost.querySelector<HTMLInputElement>('[data-role="center-slider"]')!;
+  const centerVal = stageHost.querySelector<HTMLElement>('[data-role="center-val"]')!;
   const modeBtns = stageHost.querySelectorAll<HTMLButtonElement>('[data-mode]');
   const recalibBtn = stageHost.querySelector<HTMLButtonElement>('[data-action="recalibrate"]')!;
 
   const rect = canvasWrap.getBoundingClientRect();
   const engine = new ThreeRingEngine(rect.width || 360, rect.height || 450, 'together');
+  const initialCenterR = engine.getState().centerRing.radius;
+  centerSlider.value = String(Math.round(initialCenterR));
+  centerVal.textContent = String(Math.round(initialCenterR));
 
   let rafId = 0;
 
@@ -119,6 +130,12 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
     anchorVal.textContent = String(val);
   });
 
+  centerSlider.addEventListener('input', () => {
+    const val = Number(centerSlider.value);
+    engine.setCenterRadiusPx(val);
+    centerVal.textContent = String(val);
+  });
+
   recalibBtn.addEventListener('click', () => {
     overlay.hidden = true;
     engine.startCalibration();
@@ -146,6 +163,9 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
   const ro = new ResizeObserver(() => {
     const { w, h } = setupCanvas(canvas, canvasWrap);
     engine.resize(w, h);
+    const r = Math.round(engine.getState().centerRing.radius);
+    centerSlider.value = String(r);
+    centerVal.textContent = String(r);
   });
   ro.observe(canvasWrap);
 
@@ -217,31 +237,40 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
 
         // Guide line if active in one-by-one or together
         if (st.phase === 'playing' && (st.mode === 'together' || isTargetInOneByOne)) {
+          const targetPt =
+            st.subStep === 'in'
+              ? st.mode === 'together'
+                ? engine.getTargetInCenterPoint(slot.index)
+                : st.centerRing
+              : { x: slot.homeX, y: slot.homeY };
           ctx.save();
           ctx.setLineDash([4, 6]);
           ctx.strokeStyle = `${slot.color}55`;
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(slot.dotX, slot.dotY);
-          if (st.subStep === 'in') ctx.lineTo(st.centerRing.x, st.centerRing.y);
-          else ctx.lineTo(slot.homeX, slot.homeY);
+          ctx.lineTo(targetPt.x, targetPt.y);
           ctx.stroke();
           ctx.restore();
         }
 
         // Colored dot ● + outer halo so visible under fingertip
+        const dotGoalOk =
+          st.phase === 'playing' &&
+          (st.subStep === 'in' ? slot.inCenter : slot.inHome) &&
+          (st.mode === 'together' || isTargetInOneByOne);
         ctx.save();
-        if (slot.pointerId !== null) {
+        if (slot.pointerId !== null || slot.mergedInCenter) {
           ctx.beginPath();
-          ctx.arc(slot.dotX, slot.dotY, 40, 0, Math.PI * 2);
-          ctx.strokeStyle = slot.color;
-          ctx.lineWidth = isTargetInOneByOne ? 5 : 2.5;
+          ctx.arc(slot.dotX, slot.dotY, 42, 0, Math.PI * 2);
+          ctx.strokeStyle = dotGoalOk ? '#16a34a' : slot.color;
+          ctx.lineWidth = dotGoalOk || isTargetInOneByOne ? 5 : 2.5;
           ctx.stroke();
         }
         ctx.beginPath();
         ctx.arc(slot.dotX, slot.dotY, 26, 0, Math.PI * 2);
         ctx.fillStyle = slot.color;
-        ctx.globalAlpha = slot.pointerId !== null ? 1 : 0.45;
+        ctx.globalAlpha = slot.pointerId !== null || slot.mergedInCenter ? 1 : 0.45;
         ctx.fill();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#ffffff';

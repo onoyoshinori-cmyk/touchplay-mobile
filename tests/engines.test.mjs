@@ -93,6 +93,34 @@ test('ThreeRingEngine calibrates dynamic 3-finger homes, pauses on lift, and res
   assert.equal(engine.getState().metrics.anchorHeldCount, 1);
 });
 
+test('ThreeRingEngine together mode handles hardware touch merge inside centerRing and completes cycle', () => {
+  const engine = new ThreeRingEngine(390, 620, 'together');
+  engine.startCalibration();
+  const homes = [pt(1, 90, 460), pt(2, 195, 400), pt(3, 300, 460)];
+  engine.onPointersChange(homes, 100);
+  assert.equal(engine.tick(500).sound, 'ready');
+
+  const center = engine.getState().centerRing;
+  assert.ok(center.radius >= 95);
+
+  // Move all 3 fingers close into centerRing, then simulate OS merging 2 fingers into 1 pointer
+  engine.onPointersChange([pt(1, center.x - 18, center.y), pt(2, center.x, center.y - 10), pt(3, center.x + 18, center.y)], 700);
+  engine.onPointersChange([pt(1, center.x, center.y)], 740);
+  assert.equal(engine.getState().phase, 'playing');
+
+  engine.tick(740);
+  const inDone = engine.tick(880);
+  assert.equal(inDone.sound, 'grab');
+  assert.equal(engine.getState().subStep, 'out');
+
+  // Spread fingers back out to 3 homes -> cycle clears
+  engine.onPointersChange(homes, 1000);
+  engine.tick(1000);
+  const outDone = engine.tick(1150);
+  assert.equal(outDone.sound, 'score');
+  assert.equal(engine.getState().metrics.cyclesCompleted, 1);
+});
+
 test('GyroMazeEngine handles gentle trap cushioning vs challenge bounds', () => {
   const gentle = new GyroMazeEngine(340, 460, 'gentle');
   gentle.start();
