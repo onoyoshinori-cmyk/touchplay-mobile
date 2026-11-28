@@ -28,11 +28,12 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
         <span class="status-hint" data-role="hint">3本のゆびを おいてみよう</span>
       </div>
       <div class="verify-toolbar">
-        <div class="segmented" role="group" aria-label="出し入れの方式">
-          <button type="button" class="seg-btn active" data-mode="together">いっせい出し入れ</button>
-          <button type="button" class="seg-btn" data-mode="one-by-one">1本ずつ出し入れ</button>
+        <div class="segmented" role="group" aria-label="出し入れ・ひねりの方式">
+          <button type="button" class="seg-btn active" data-mode="together">いっせい</button>
+          <button type="button" class="seg-btn" data-mode="one-by-one">1本ずつ</button>
+          <button type="button" class="seg-btn" data-mode="twist">ひねり</button>
         </div>
-        <div class="toolbar-row">
+        <div class="toolbar-row" data-role="pull-sliders">
           <label class="inline-slider">
             <span>目標〇の大きさ: <strong data-role="center-val">52</strong>px</span>
             <input type="range" min="36" max="95" step="2" value="52" data-role="center-slider" />
@@ -43,7 +44,7 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
           </label>
         </div>
         <div class="toolbar-row">
-          <label class="inline-slider">
+          <label class="inline-slider" data-role="anchor-slider-wrap">
             <span>待機まる許容幅: <strong data-role="anchor-val">60</strong>px</span>
             <input type="range" min="36" max="95" step="2" value="60" data-role="anchor-slider" />
           </label>
@@ -70,6 +71,8 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
   const overlay = stageHost.querySelector<HTMLElement>('[data-role="overlay"]')!;
   const progressEl = stageHost.querySelector<HTMLElement>('[data-role="progress"]')!;
   const hintEl = stageHost.querySelector<HTMLElement>('[data-role="hint"]')!;
+  const anchorSliderWrap = stageHost.querySelector<HTMLElement>('[data-role="anchor-slider-wrap"]')!;
+  const pullSliders = stageHost.querySelector<HTMLElement>('[data-role="pull-sliders"]')!;
   const anchorSlider = stageHost.querySelector<HTMLInputElement>('[data-role="anchor-slider"]')!;
   const anchorVal = stageHost.querySelector<HTMLElement>('[data-role="anchor-val"]')!;
   const centerSlider = stageHost.querySelector<HTMLInputElement>('[data-role="center-slider"]')!;
@@ -125,6 +128,8 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.mode as ThreeRingMode;
       modeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      pullSliders.hidden = mode === 'twist';
+      anchorSliderWrap.hidden = mode === 'twist';
       engine.setMode(mode);
       audio.play('tap');
     });
@@ -192,27 +197,14 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
     } else if (st.phase === 'complete') {
       progressEl.textContent = `${st.metrics.totalCycles} / ${st.metrics.totalCycles} クリア！`;
     } else {
-      progressEl.textContent = `${st.metrics.cyclesCompleted} / ${st.metrics.totalCycles} かい`;
+      progressEl.textContent = `ステージ ${st.metrics.cyclesCompleted + 1} / ${st.metrics.totalCycles}`;
     }
     hintEl.textContent = st.guidance;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Central big circle 〇
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(st.centerRing.x, st.centerRing.y, st.centerRing.radius, 0, Math.PI * 2);
-    const allInCenter = st.slots.every((s) => s.inCenter);
-    ctx.fillStyle = allInCenter ? 'rgba(34, 197, 94, 0.14)' : 'rgba(15, 23, 42, 0.04)';
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.setLineDash([10, 7]);
-    ctx.strokeStyle = allInCenter ? '#16a34a' : '#475569';
-    ctx.stroke();
-    ctx.restore();
-
     if (st.phase === 'calibrating') {
-      // Show touch rings and calibration progress
+      // Wait for 3 fingers to settle before spawning the random green goal!
       for (const p of pts) {
         ctx.save();
         ctx.beginPath();
@@ -231,7 +223,124 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
         }
         ctx.restore();
       }
+    } else if (st.mode === 'twist') {
+      const { centerX, centerY, radius, currentDeg, targetDeg, inGoal } = st.twist;
+      const baseAngle = -Math.PI / 2;
+      const targetRad = baseAngle + (targetDeg * Math.PI) / 180;
+      const curRad = baseAngle + (currentDeg * Math.PI) / 180;
+
+      // Bottle cap / dial base
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      ctx.fillStyle = inGoal ? 'rgba(34, 197, 94, 0.14)' : 'rgba(241, 245, 249, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = inGoal ? '#16a34a' : '#94a3b8';
+      ctx.stroke();
+
+      // Rotating cap ridges (12 notches)
+      for (let i = 0; i < 12; i++) {
+        const a = curRad + (i * Math.PI * 2) / 12;
+        ctx.beginPath();
+        ctx.moveTo(centerX + Math.cos(a) * (radius - 10), centerY + Math.sin(a) * (radius - 10));
+        ctx.lineTo(centerX + Math.cos(a) * (radius - 2), centerY + Math.sin(a) * (radius - 2));
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
+      // Green goal wedge on rim
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius + 10, targetRad - 0.24, targetRad + 0.24);
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.fillStyle = '#15803d';
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        'ゴール',
+        centerX + Math.cos(targetRad) * (radius + 28),
+        centerY + Math.sin(targetRad) * (radius + 28) + 4,
+      );
+
+      // Direction arc arrow
+      ctx.beginPath();
+      const ccw = targetDeg < 0;
+      ctx.arc(centerX, centerY, radius * 0.56, curRad, targetRad, ccw);
+      ctx.strokeStyle = 'rgba(22, 163, 74, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([6, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Rotating dial needle
+      ctx.beginPath();
+      ctx.moveTo(centerX, centerY);
+      ctx.lineTo(centerX + Math.cos(curRad) * (radius - 6), centerY + Math.sin(curRad) * (radius - 6));
+      ctx.strokeStyle = inGoal ? '#16a34a' : '#2563eb';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.restore();
+
+      // Colored dots for the 3 fingers
+      for (const slot of st.slots) {
+        ctx.save();
+        if (slot.pointerId !== null) {
+          ctx.beginPath();
+          ctx.arc(slot.dotX, slot.dotY, 30, 0, Math.PI * 2);
+          ctx.strokeStyle = inGoal ? '#16a34a' : slot.color;
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(slot.dotX, slot.dotY, 20, 0, Math.PI * 2);
+        ctx.fillStyle = slot.color;
+        ctx.globalAlpha = slot.pointerId !== null ? 1 : 0.45;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (st.holdProgress > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius + 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * st.holdProgress);
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
     } else {
+      // Green goal circle 〇 (moves every stage!)
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(st.centerRing.x, st.centerRing.y, st.centerRing.radius, 0, Math.PI * 2);
+      const allInCenter = st.slots.every((s) => s.inCenter);
+      ctx.fillStyle = allInCenter ? 'rgba(34, 197, 94, 0.24)' : 'rgba(22, 163, 74, 0.08)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 7]);
+      ctx.strokeStyle = allInCenter ? '#15803d' : '#16a34a';
+      ctx.stroke();
+      ctx.fillStyle = '#15803d';
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ゴール', st.centerRing.x, st.centerRing.y - st.centerRing.radius - 10);
+      ctx.restore();
+
       // Home rings + colored dots
       for (const slot of st.slots) {
         const isTargetInOneByOne = st.mode === 'one-by-one' && slot.index === st.activeSlotIndex;

@@ -1,7 +1,7 @@
 import type { TouchPoint } from '../../core/touch-tracker.ts';
 import { clampToSafeArea, DEFAULT_SAFE_MARGINS } from '../../core/touch-tracker.ts';
 
-export type ThreeRingMode = 'together' | 'one-by-one';
+export type ThreeRingMode = 'together' | 'one-by-one' | 'twist';
 export type ThreeRingPhase = 'idle' | 'calibrating' | 'playing' | 'paused_lift' | 'complete';
 
 export interface ColorSlot {
@@ -28,12 +28,22 @@ export interface ThreeRingMetrics {
   liftPauseCount: number;
 }
 
+export interface TwistState {
+  centerX: number;
+  centerY: number;
+  radius: number;
+  currentDeg: number;
+  targetDeg: number;
+  inGoal: boolean;
+}
+
 export interface ThreeRingState {
   phase: ThreeRingPhase;
   mode: ThreeRingMode;
   subStep: 'in' | 'out';
   activeSlotIndex: number; // used in one-by-one mode
   centerRing: { x: number; y: number; radius: number };
+  twist: TwistState;
   anchorRadiusPx: number;
   reachMarginPx: number;
   calibrationProgress: number;
@@ -55,6 +65,15 @@ const SLOT_DEFS = [
   { label: 'あお', color: '#1982c4' },
   { label: 'きいろ', color: '#ffca3a' },
 ] as const;
+
+const TWIST_STAGE_TARGETS_DEG = [65, -65, 95] as const;
+
+function normalizeAngleRad(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
 
 export class ThreeRingEngine {
   readonly totalCycles = 3;
@@ -97,7 +116,13 @@ export class ThreeRingEngine {
   private anchorDriftCount = 0;
   private liftPauseCount = 0;
 
-  constructor(width = 360, height = 560, mode: ThreeRingMode = 'together') {
+  private twistCenter = { x: 180, y: 380, radius: 92 };
+  private twistAngleDeg = 0;
+  private prevTwistFingerAngles = new Map<number, number>();
+  private rng: () => number;
+
+  constructor(width = 360, height = 560, mode: ThreeRingMode = 'together', rng: () => number = Math.random) {
+    this.rng = rng;
     this.resize(width, height);
     this.mode = mode;
   }
@@ -126,17 +151,23 @@ export class ThreeRingEngine {
     return Math.round(Math.max(44, Math.min(58, Math.min(this.width, this.height) * 0.135)));
   }
 
+  private getGoalBounds(radius: number): { minX: number; maxX: number; minY: number; maxY: number } {
+    const padX = Math.max(48, this.width * 0.14) + radius;
+    const padTop = Math.max(46, this.height * 0.11) + radius;
+    const padBottom = Math.max(52, this.height * 0.12) + radius;
+    const minX = Math.min(this.width * 0.5, padX);
+    const maxX = Math.max(this.width * 0.5, this.width - padX);
+    const minY = Math.min(this.height * 0.5, padTop);
+    const maxY = Math.max(this.height * 0.5, this.height - padBottom);
+    return { minX, maxX, minY, maxY };
+  }
+
   resize(width: number, height: number): void {
     const oldW = this.width;
     const oldH = this.height;
     this.width = Math.max(240, width);
     this.height = Math.max(280, height);
     const radius = this.customCenterRadiusPx ?? this.getDefaultCenterRadiusPx();
-    this.centerRing = {
-      x: this.width * 0.5,
-      y: Math.max(DEFAULT_SAFE_MARGINS.top + radius + 12, this.height * 0.36),
-      radius,
-    };
     const sx = this.width / oldW;
     const sy = this.height / oldH;
     for (const s of this.slots) {
@@ -150,6 +181,51 @@ export class ThreeRingEngine {
         s.dotY = h.y;
       }
     }
+    const { minX, maxX, minY, maxY } = this.getGoalBounds(radius);
+    this.centerRing = {
+      x: Math.round(Math.max(minX, Math.min(maxX, this.centerRing.x * sx))),
+      y: Math.round(Math.max(minY, Math.min(maxY, this.centerRing.y * sy))),
+      radius,
+    };
+  }
+
+  private placeCenterRingForStage(stageIndex: number, radius = this.centerRing.radius): void {
+    const { minX, maxX, minY, maxY } = this.getGoalBounds(radius);
+    const spanX = Math.max(0, maxX - minX);
+    const spanY = Math.max(0, maxY - minY);
+    const minHomeClearance = radius + 58;
+    const minMoveFromPrev = Math.min(110, Math.max(60, spanX * 0.45));
+    const prevX = this.centerRing.x;
+    const prevY = this.centerRing.y;
+
+    let chosen = { x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 };
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < 48; i++) {
+      const cx = minX + this.rng() * spanX;
+      const cy = minY + this.rng() * spanY;
+      const minHomeDist = Math.min(...this.slots.map((s) => Math.hypot(cx - s.homeX, cy - s.homeY)));
+      const movedFromPrev = Math.hypot(cx - prevX, cy - prevY);
+      const clearOk = minHomeDist >= minHomeClearance;
+      const moveOk = stageIndex === 0 || movedFromPrev >= minMoveFromPrev;
+
+      if (clearOk && moveOk) {
+        chosen = { x: cx, y: cy };
+        break;
+      }
+
+      const score = (clearOk ? 1000 : minHomeDist) + (moveOk ? 300 : movedFromPrev);
+      if (score > bestScore) {
+        bestScore = score;
+        chosen = { x: cx, y: cy };
+      }
+    }
+
+    this.centerRing = {
+      x: Math.round(chosen.x),
+      y: Math.round(chosen.y),
+      radius,
+    };
   }
 
   startCalibration(): void {
@@ -165,6 +241,8 @@ export class ThreeRingEngine {
     this.liftPauseCount = 0;
     this.anchorWasOut = false;
     this.mergedInCurrentCycle = false;
+    this.twistAngleDeg = 0;
+    this.prevTwistFingerAngles.clear();
     for (const s of this.slots) {
       s.pointerId = null;
       s.mergedInCenter = false;
@@ -182,6 +260,7 @@ export class ThreeRingEngine {
       { x: cx + spread, y: cy + 28 },
     ];
     this.applyHomes(pts);
+    this.placeCenterRingForStage(0);
     this.phase = 'playing';
     this.subStep = 'in';
     this.activeSlotIndex = 0;
@@ -200,6 +279,9 @@ export class ThreeRingEngine {
     this.liftPauseCount = 0;
     this.anchorWasOut = false;
     this.mergedInCurrentCycle = false;
+    this.twistAngleDeg = 0;
+    this.prevTwistFingerAngles.clear();
+    this.placeCenterRingForStage(0);
     for (const s of this.slots) {
       s.pointerId = null;
       s.fingerX = s.homeX;
@@ -227,6 +309,24 @@ export class ThreeRingEngine {
       this.slots[idx].inHome = true;
       this.slots[idx].mergedInCenter = false;
     });
+    this.updateTwistGeometry();
+  }
+
+  private updateTwistGeometry(): void {
+    const cx = (this.slots[0].homeX + this.slots[1].homeX + this.slots[2].homeX) / 3;
+    const cy = (this.slots[0].homeY + this.slots[1].homeY + this.slots[2].homeY) / 3;
+    const avgDist =
+      (Math.hypot(this.slots[0].homeX - cx, this.slots[0].homeY - cy) +
+        Math.hypot(this.slots[1].homeX - cx, this.slots[1].homeY - cy) +
+        Math.hypot(this.slots[2].homeX - cx, this.slots[2].homeY - cy)) /
+      3;
+    const radius = Math.max(70, Math.min(132, avgDist + 16));
+    const clamped = clampToSafeArea(cx, cy, this.width, this.height, Math.min(80, radius * 0.6), DEFAULT_SAFE_MARGINS);
+    this.twistCenter = {
+      x: clamped.x,
+      y: clamped.y,
+      radius,
+    };
   }
 
   private matchThreePointersToHomes(points: readonly TouchPoint[]): void {
@@ -328,10 +428,69 @@ export class ThreeRingEngine {
           bestSlot = s;
         }
       }
-      if (bestSlot && (bestDist <= 160 || (this.mode === 'together' && points.length >= 2))) {
+      if (bestSlot && (bestDist <= 160 || (this.mode !== 'one-by-one' && points.length >= 2))) {
         bestSlot.pointerId = p.id;
         bestSlot.mergedInCenter = false;
       }
+    }
+
+    // Twist mode tracks 3-finger rotation around their live centroid (immune to pure translation).
+    if (this.mode === 'twist') {
+      for (const s of this.slots) {
+        if (s.pointerId !== null) {
+          const p = points.find((pt) => pt.id === s.pointerId);
+          if (p) {
+            const clamped = clampToSafeArea(p.x, p.y, this.width, this.height, 20, DEFAULT_SAFE_MARGINS);
+            s.fingerX = clamped.x;
+            s.fingerY = clamped.y;
+            s.dotX = clamped.x;
+            s.dotY = clamped.y;
+          }
+        }
+      }
+
+      const allAttachedTwist = this.slots.every((s) => s.pointerId !== null);
+      if (this.phase === 'playing' && !allAttachedTwist) {
+        this.phase = 'paused_lift';
+        this.holdSinceMs = null;
+        this.liftPauseCount += 1;
+        this.prevTwistFingerAngles.clear();
+        return {};
+      }
+      if (this.phase === 'paused_lift' && allAttachedTwist) {
+        this.phase = 'playing';
+        this.prevTwistFingerAngles.clear();
+        for (const s of this.slots) {
+          const cx = (this.slots[0].fingerX + this.slots[1].fingerX + this.slots[2].fingerX) / 3;
+          const cy = (this.slots[0].fingerY + this.slots[1].fingerY + this.slots[2].fingerY) / 3;
+          this.prevTwistFingerAngles.set(s.index, Math.atan2(s.fingerY - cy, s.fingerX - cx));
+        }
+        return { sound: 'grab' };
+      }
+
+      if (this.phase === 'playing' && allAttachedTwist) {
+        const cx = (this.slots[0].fingerX + this.slots[1].fingerX + this.slots[2].fingerX) / 3;
+        const cy = (this.slots[0].fingerY + this.slots[1].fingerY + this.slots[2].fingerY) / 3;
+        let sumDeltaRad = 0;
+        let countDelta = 0;
+        for (const s of this.slots) {
+          const angle = Math.atan2(s.fingerY - cy, s.fingerX - cx);
+          const prev = this.prevTwistFingerAngles.get(s.index);
+          if (prev !== undefined) {
+            const delta = normalizeAngleRad(angle - prev);
+            if (Math.abs(delta) < 0.75) {
+              sumDeltaRad += delta;
+              countDelta += 1;
+            }
+          }
+          this.prevTwistFingerAngles.set(s.index, angle);
+        }
+        if (countDelta > 0) {
+          const avgDeg = ((sumDeltaRad / countDelta) * 180) / Math.PI;
+          this.twistAngleDeg = Math.max(-180, Math.min(180, this.twistAngleDeg + avgDeg));
+        }
+      }
+      return {};
     }
 
     // Update finger coordinates and map to visual dot coordinates (Game-2 style reach amplification).
@@ -363,7 +522,8 @@ export class ThreeRingEngine {
         const fingerDist = Math.hypot(dx, dy);
 
         // Goal trigger radius stays comfortably outside the small target so 3 fingers don't collide.
-        const goalTriggerDist = Math.min(homeDist * 0.72, this.centerRing.radius + this.reachMarginPx);
+        const baseTrigger = Math.max(this.centerRing.radius + this.reachMarginPx, homeDist * 0.42);
+        const goalTriggerDist = Math.min(homeDist * 0.72, baseTrigger);
         const denom = Math.max(18, homeDist - goalTriggerDist);
         const pullProgress = Math.max(0, Math.min(1, (homeDist - fingerDist) / denom));
 
@@ -440,6 +600,16 @@ export class ThreeRingEngine {
     if (this.phase === 'calibrating') {
       if (this.calibCandidateStartMs !== null && this.calibSeeds.length === 3 && nowMs - this.calibCandidateStartMs >= 350) {
         this.applyHomes(this.calibSeeds);
+        this.placeCenterRingForStage(0);
+        this.twistAngleDeg = 0;
+        this.prevTwistFingerAngles.clear();
+        if (this.mode === 'twist') {
+          const cx = (this.slots[0].fingerX + this.slots[1].fingerX + this.slots[2].fingerX) / 3;
+          const cy = (this.slots[0].fingerY + this.slots[1].fingerY + this.slots[2].fingerY) / 3;
+          for (const s of this.slots) {
+            this.prevTwistFingerAngles.set(s.index, Math.atan2(s.fingerY - cy, s.fingerX - cx));
+          }
+        }
         this.phase = 'playing';
         this.subStep = 'in';
         this.activeSlotIndex = 0;
@@ -464,7 +634,13 @@ export class ThreeRingEngine {
     }
 
     let goalMet = false;
-    if (this.mode === 'together') {
+    if (this.mode === 'twist') {
+      const targetDeg = TWIST_STAGE_TARGETS_DEG[this.cyclesCompleted % TWIST_STAGE_TARGETS_DEG.length];
+      goalMet =
+        targetDeg >= 0
+          ? this.twistAngleDeg >= targetDeg - 14 && this.twistAngleDeg <= targetDeg + 35
+          : this.twistAngleDeg <= targetDeg + 14 && this.twistAngleDeg >= targetDeg - 35;
+    } else if (this.mode === 'together') {
       goalMet =
         this.subStep === 'in'
           ? this.slots.every((s) => s.inCenter)
@@ -484,6 +660,16 @@ export class ThreeRingEngine {
     if (nowMs - this.holdSinceMs < 120) return {};
 
     this.holdSinceMs = null;
+    if (this.mode === 'twist') {
+      this.cyclesCompleted += 1;
+      this.twistAngleDeg = 0;
+      this.prevTwistFingerAngles.clear();
+      if (this.cyclesCompleted >= this.totalCycles) {
+        this.phase = 'complete';
+        return { sound: 'complete', cycleCleared: true, allCleared: true };
+      }
+      return { sound: 'score', cycleCleared: true, allCleared: false };
+    }
     if (this.mode === 'together') {
       if (this.subStep === 'in') {
         this.subStep = 'out';
@@ -497,6 +683,7 @@ export class ThreeRingEngine {
         this.phase = 'complete';
         return { sound: 'complete', cycleCleared: true, allCleared: true };
       }
+      this.placeCenterRingForStage(this.cyclesCompleted);
       return { sound: 'score', cycleCleared: true, allCleared: false };
     }
 
@@ -515,6 +702,7 @@ export class ThreeRingEngine {
         this.phase = 'complete';
         return { sound: 'complete', cycleCleared: true, allCleared: true };
       }
+      this.placeCenterRingForStage(this.cyclesCompleted);
       return { sound: 'score', cycleCleared: true, allCleared: false };
     }
     return { sound: 'score', cycleCleared: false, allCleared: false };
@@ -530,6 +718,12 @@ export class ThreeRingEngine {
         ? Math.max(0, Math.min(1, (nowMs - this.holdSinceMs) / 120))
         : 0;
 
+    const targetTwistDeg = TWIST_STAGE_TARGETS_DEG[this.cyclesCompleted % TWIST_STAGE_TARGETS_DEG.length];
+    const inTwistGoal =
+      targetTwistDeg >= 0
+        ? this.twistAngleDeg >= targetTwistDeg - 14 && this.twistAngleDeg <= targetTwistDeg + 35
+        : this.twistAngleDeg <= targetTwistDeg + 14 && this.twistAngleDeg >= targetTwistDeg - 35;
+
     let guidance = '';
     if (this.phase === 'calibrating') {
       guidance =
@@ -539,9 +733,18 @@ export class ThreeRingEngine {
     } else if (this.phase === 'paused_lift') {
       guidance = 'ゆびが はなれたよ！ 3つの●の上に ゆびをもどしてね';
     } else if (this.phase === 'playing') {
-      if (this.mode === 'together') {
+      if (this.mode === 'twist') {
+        if (inTwistGoal) {
+          guidance = 'ぴったり！ そのまま少しキープ';
+        } else {
+          guidance =
+            targetTwistDeg >= 0
+              ? '3本のゆびで フタをつまんで みぎ（時計回り ↻）にひねろう！'
+              : '3本のゆびで フタをつまんで ひだり（反時計回り ↺）にひねろう！';
+        }
+      } else if (this.mode === 'together') {
         if (this.subStep === 'in') {
-          guidance = '3つの●を いっしょに 真ん中の〇へ いれよう！';
+          guidance = '3つの●を いっしょに みどりのゴール〇へ いれよう！';
         } else {
           const allAttached = this.slots.every((s) => s.pointerId !== null);
           guidance = allAttached
@@ -556,7 +759,7 @@ export class ThreeRingEngine {
         } else {
           guidance =
             this.subStep === 'in'
-              ? `ほかの2本はそのままで、「${active.label}」だけ 真ん中の〇へ！`
+              ? `ほかの2本はそのままで、「${active.label}」だけ みどりのゴール〇へ！`
               : `「${active.label}」を 元のまるに もどそう！`;
         }
       }
@@ -570,6 +773,14 @@ export class ThreeRingEngine {
       subStep: this.subStep,
       activeSlotIndex: this.activeSlotIndex,
       centerRing: this.centerRing,
+      twist: {
+        centerX: this.twistCenter.x,
+        centerY: this.twistCenter.y,
+        radius: this.twistCenter.radius,
+        currentDeg: Math.round(this.twistAngleDeg),
+        targetDeg: targetTwistDeg,
+        inGoal: inTwistGoal,
+      },
       anchorRadiusPx: this.anchorRadiusPx,
       reachMarginPx: this.reachMarginPx,
       calibrationProgress,

@@ -94,8 +94,13 @@ test('ThreeRingEngine calibrates dynamic 3-finger homes, pauses on lift, and res
   assert.equal(engine.getState().metrics.anchorHeldCount, 1);
 });
 
-test('ThreeRingEngine together mode pulls dots into small centerRing before fingers collide', () => {
-  const engine = new ThreeRingEngine(390, 620, 'together');
+test('ThreeRingEngine together mode places random non-edge goal after 3 fingers settle and moves per stage', () => {
+  let seed = 1;
+  const detRng = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const engine = new ThreeRingEngine(390, 620, 'together', detRng);
   engine.startCalibration();
   const homes = [pt(1, 90, 460), pt(2, 195, 400), pt(3, 300, 460)];
   engine.onPointersChange(homes, 100);
@@ -103,8 +108,15 @@ test('ThreeRingEngine together mode pulls dots into small centerRing before fing
 
   const center = engine.getState().centerRing;
   assert.ok(center.radius <= 60);
+  // Ensure goal stays well away from edges
+  assert.ok(center.x >= 95 && center.x <= 390 - 95);
+  assert.ok(center.y >= 100 && center.y <= 620 - 100);
+  // Ensure goal doesn't overlap home positions
+  for (const h of homes) {
+    assert.ok(Math.hypot(center.x - h.x, center.y - h.y) >= center.radius + 50);
+  }
 
-  // Move fingers only ~90px away from center (fingers remain >100px apart, no merge!)
+  // Move fingers into pull range around the spawned goal (still no touch-merge!)
   const ringDist = center.radius + 35;
   engine.onPointersChange(
     [
@@ -123,12 +135,17 @@ test('ThreeRingEngine together mode pulls dots into small centerRing before fing
   assert.equal(inDone.sound, 'grab');
   assert.equal(engine.getState().subStep, 'out');
 
-  // Spread fingers back out to 3 homes -> cycle clears
+  // Spread fingers back out to 3 homes -> cycle clears and green goal moves to a new random position!
   engine.onPointersChange(homes, 1000);
   engine.tick(1000);
   const outDone = engine.tick(1150);
   assert.equal(outDone.sound, 'score');
   assert.equal(engine.getState().metrics.cyclesCompleted, 1);
+
+  const stage2Goal = engine.getState().centerRing;
+  assert.ok(Math.hypot(stage2Goal.x - center.x, stage2Goal.y - center.y) >= 60);
+  assert.ok(stage2Goal.x >= 95 && stage2Goal.x <= 390 - 95);
+  assert.ok(stage2Goal.y >= 100 && stage2Goal.y <= 620 - 100);
 });
 
 test('ThreeRingEngine together mode still handles hardware touch merge fallback', () => {
@@ -151,6 +168,43 @@ test('ThreeRingEngine together mode still handles hardware touch merge fallback'
   engine.onPointersChange(homes, 1000);
   engine.tick(1000);
   assert.equal(engine.tick(1150).sound, 'score');
+});
+
+test('ThreeRingEngine twist mode ignores pure translation and detects 3-finger rotation', () => {
+  const engine = new ThreeRingEngine(390, 620, 'twist');
+  engine.startCalibration();
+  const cx = 195;
+  const cy = 400;
+  const r = 70;
+  const atAngle = (deg) => {
+    const a1 = ((deg - 150) * Math.PI) / 180;
+    const a2 = ((deg - 90) * Math.PI) / 180;
+    const a3 = ((deg - 30) * Math.PI) / 180;
+    return [
+      pt(1, cx + Math.cos(a1) * r, cy + Math.sin(a1) * r),
+      pt(2, cx + Math.cos(a2) * r, cy + Math.sin(a2) * r),
+      pt(3, cx + Math.cos(a3) * r, cy + Math.sin(a3) * r),
+    ];
+  };
+  engine.onPointersChange(atAngle(0), 100);
+  assert.equal(engine.tick(500).sound, 'ready');
+
+  // Pure translation (slide without twisting) -> ~0 degrees
+  const translated = atAngle(0).map((p) => pt(p.id, p.x + 30, p.y - 25));
+  engine.onPointersChange(translated, 600);
+  assert.ok(Math.abs(engine.getState().twist.currentDeg) <= 2);
+
+  // Rotate clockwise in steps to reach target (+65 deg)
+  engine.onPointersChange(atAngle(25), 700);
+  engine.onPointersChange(atAngle(50), 750);
+  engine.onPointersChange(atAngle(65), 800);
+  assert.equal(engine.getState().twist.inGoal, true);
+  engine.tick(800);
+  const stage1Done = engine.tick(950);
+  assert.equal(stage1Done.sound, 'score');
+  assert.equal(engine.getState().metrics.cyclesCompleted, 1);
+  // Stage 2 target switches to counter-clockwise (-65 deg)
+  assert.equal(engine.getState().twist.targetDeg, -65);
 });
 
 test('GyroMazeEngine handles gentle trap cushioning vs challenge bounds', () => {
