@@ -31,9 +31,10 @@ test('mobile home lists all 5 items and navigates without horizontal overflow', 
   await expect(page.locator('[data-role="sensor-badge"]')).toContainText('ドラッグ模擬');
   await page.locator('[data-nav="home"]').click();
 
-  await page.locator('[data-open-game="two-hand-plan"]').click();
-  await expect(page.locator('.plan-list')).toBeVisible();
-  await page.locator('[data-action="back"]').click();
+  await page.locator('[data-open-game="two-hand"]').click();
+  await page.locator('[data-action="start"]').click();
+  await expect(page.locator('[data-role="progress"]')).toHaveText('1 / 3 もん');
+  await page.locator('[data-nav="home"]').click();
 
   await page.locator('[data-action="sensor-check"]').click();
   await expect(page.locator('[data-role="count"]')).toContainText('タッチ:');

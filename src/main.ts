@@ -7,8 +7,8 @@ import { mountGyroMaze } from './games/gyro-maze/view.ts';
 import { mountPinchOverlap } from './games/pinch-overlap/view.ts';
 import { mountSwipeMatch, type GameViewController } from './games/swipe-match/view.ts';
 import { mountThreeRing } from './games/three-ring/view.ts';
+import { mountTwoHandGoal } from './games/two-hand/view.ts';
 import { mountSensorCheck } from './ui/sensor-check.ts';
-import { mountTwoHandPlan } from './ui/two-hand-plan.ts';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = `
@@ -167,7 +167,7 @@ function openScreen(target: GameId | 'sensor-check'): void {
     activeController = mountGyroMaze(ctx);
   } else {
     titleEl.textContent = '両手の親指と人差し指でゴール';
-    activeController = mountTwoHandPlan(ctx);
+    activeController = mountTwoHandGoal(ctx);
   }
   location.hash = target;
 }
@@ -249,7 +249,7 @@ window.addEventListener('hashchange', () => {
   if (!h && currentScreen !== 'home') {
     exitToHome();
   } else if (
-    (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand-plan' || h === 'sensor-check') &&
+    (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check') &&
     h !== currentScreen
   ) {
     openScreen(h);
@@ -258,7 +258,7 @@ window.addEventListener('hashchange', () => {
 
 if (location.hash) {
   const h = location.hash.replace(/^#/, '');
-  if (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand-plan' || h === 'sensor-check') {
+  if (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check') {
     openScreen(h);
   }
 }

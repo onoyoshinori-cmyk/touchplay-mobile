@@ -1,4 +1,4 @@
-export type GameId = 'swipe' | 'pinch' | 'three-ring' | 'gyro-maze' | 'two-hand-plan';
+export type GameId = 'swipe' | 'pinch' | 'three-ring' | 'gyro-maze' | 'two-hand';
 
 export interface MobileGameEntry {
   id: GameId;
@@ -58,13 +58,13 @@ export const MOBILE_GAMES: readonly MobileGameEntry[] = [
     accent: 'rose',
   },
   {
-    id: 'two-hand-plan',
+    id: 'two-hand',
     number: '05',
     title: '両手の親指と人差し指でゴール',
-    badge: '両手協調',
-    statusLabel: '実演確認まち',
-    statusTone: 'planned',
-    description: '実際の指の動き（机置き／手持ち）を実演で確認してから本設計します。',
+    badge: '両手協調・2本ずつ',
+    statusLabel: '仮仕様・実機検証版',
+    statusTone: 'verify',
+    description: '左右それぞれ2本指でつまんで一緒に運ぶ／パスリレーする2パターンを試せます。',
     icon: '🙌',
     accent: 'lavender',
   },

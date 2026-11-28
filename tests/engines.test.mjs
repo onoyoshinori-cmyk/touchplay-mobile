@@ -4,6 +4,7 @@ import { GyroMazeEngine } from '../.test-dist/games/gyro-maze/engine.js';
 import { PinchOverlapEngine } from '../.test-dist/games/pinch-overlap/engine.js';
 import { SwipeMatchEngine } from '../.test-dist/games/swipe-match/engine.js';
 import { ThreeRingEngine } from '../.test-dist/games/three-ring/engine.js';
+import { TwoHandGoalEngine } from '../.test-dist/games/two-hand/engine.js';
 
 function pt(id, x, y) {
   return { id, x, y, startX: x, startY: y, downAtMs: 0, pointerType: 'touch' };
@@ -142,4 +143,53 @@ test('GyroMazeEngine handles gentle trap cushioning vs challenge bounds', () => 
   assert.ok(bounded.ball.x >= bounded.ball.r + 8);
   assert.ok(bounded.ball.y <= 460 - bounded.ball.r - 8);
   assert.equal(st1.totalStages, 3);
+});
+
+test('TwoHandGoalEngine supports simultaneous 4-finger grip and sequential relay modes', () => {
+  const sim = new TwoHandGoalEngine(360, 540, 'simultaneous', 'right');
+  sim.start(0);
+  const s0 = sim.getState();
+  // Require 2 fingers on left and 2 fingers on right
+  const grab = sim.onPointersChange(
+    [
+      pt(1, s0.ball.x - 60, s0.ball.y - 10),
+      pt(2, s0.ball.x - 60, s0.ball.y + 10),
+      pt(3, s0.ball.x + 60, s0.ball.y - 10),
+      pt(4, s0.ball.x + 60, s0.ball.y + 10),
+    ],
+    100,
+  );
+  assert.equal(grab.sound, 'grab');
+  assert.equal(sim.getState().carrying, true);
+
+  // Move both hands together to goal
+  sim.onPointersChange(
+    [
+      pt(1, s0.goal.x - 40, s0.goal.y),
+      pt(2, s0.goal.x - 40, s0.goal.y + 20),
+      pt(3, s0.goal.x + 40, s0.goal.y),
+      pt(4, s0.goal.x + 40, s0.goal.y - 20),
+    ],
+    300,
+  );
+  sim.tick(300);
+  const cleared = sim.tick(460);
+  assert.equal(cleared.roundCleared, true);
+  assert.equal(cleared.sound, 'score');
+
+  // Relay mode
+  const relay = new TwoHandGoalEngine(360, 540, 'relay', 'right');
+  relay.start(0);
+  const r0 = relay.getState();
+  assert.equal(relay.onPointersChange([pt(1, r0.ball.x - 10, r0.ball.y), pt(2, r0.ball.x + 10, r0.ball.y)], 100).sound, 'grab');
+  relay.onPointersChange([pt(1, r0.relayZone.x - 10, r0.relayZone.y), pt(2, r0.relayZone.x + 10, r0.relayZone.y)], 200);
+  relay.tick(200);
+  assert.equal(relay.tick(360).sound, 'ready');
+  // Lift before switching hand
+  relay.onPointersChange([], 400);
+  const r1 = relay.getState();
+  relay.onPointersChange([pt(3, r1.ball.x - 10, r1.ball.y), pt(4, r1.ball.x + 10, r1.ball.y)], 500);
+  relay.onPointersChange([pt(3, r1.goal.x - 10, r1.goal.y), pt(4, r1.goal.x + 10, r1.goal.y)], 600);
+  relay.tick(600);
+  assert.equal(relay.tick(760).roundCleared, true);
 });
