@@ -324,18 +324,25 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
         ctx.restore();
       }
     } else {
-      // Green goal circle 〇 (moves every stage!)
+      const isReturnStep = st.phase === 'playing' && st.subStep === 'out';
+      // Goal circle 〇: bright green during 'in', muted gray during 'out'
       ctx.save();
       ctx.beginPath();
       ctx.arc(st.centerRing.x, st.centerRing.y, st.centerRing.radius, 0, Math.PI * 2);
       const allInCenter = st.slots.every((s) => s.inCenter);
-      ctx.fillStyle = allInCenter ? 'rgba(34, 197, 94, 0.24)' : 'rgba(22, 163, 74, 0.08)';
+      if (isReturnStep) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.10)';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 3;
+      } else {
+        ctx.fillStyle = allInCenter ? 'rgba(34, 197, 94, 0.24)' : 'rgba(22, 163, 74, 0.08)';
+        ctx.strokeStyle = allInCenter ? '#15803d' : '#16a34a';
+        ctx.lineWidth = 4;
+      }
       ctx.fill();
-      ctx.lineWidth = 4;
       ctx.setLineDash([10, 7]);
-      ctx.strokeStyle = allInCenter ? '#15803d' : '#16a34a';
       ctx.stroke();
-      ctx.fillStyle = '#15803d';
+      ctx.fillStyle = isReturnStep ? '#94a3b8' : '#15803d';
       ctx.font = '700 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('ゴール', st.centerRing.x, st.centerRing.y - st.centerRing.radius - 10);
@@ -344,16 +351,37 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
       // Home rings + colored dots
       for (const slot of st.slots) {
         const isTargetInOneByOne = st.mode === 'one-by-one' && slot.index === st.activeSlotIndex;
-        // Home tolerance circle
+        const isReturningTarget = isReturnStep && (st.mode === 'together' || isTargetInOneByOne);
+        // Home tolerance circle (brightened when returning in subStep === 'out')
         ctx.save();
+        if (isReturningTarget) {
+          ctx.beginPath();
+          ctx.arc(slot.homeX, slot.homeY, st.anchorRadiusPx + 8, 0, Math.PI * 2);
+          ctx.strokeStyle = slot.inHome ? 'rgba(22, 163, 74, 0.55)' : `${slot.color}55`;
+          ctx.lineWidth = 5;
+          ctx.stroke();
+        }
         ctx.beginPath();
         ctx.arc(slot.homeX, slot.homeY, st.anchorRadiusPx, 0, Math.PI * 2);
-        ctx.fillStyle = slot.inHome ? `${slot.color}18` : 'rgba(148, 163, 184, 0.12)';
+        if (isReturningTarget) {
+          ctx.fillStyle = slot.inHome ? 'rgba(34, 197, 94, 0.26)' : `${slot.color}30`;
+          ctx.lineWidth = 4;
+          ctx.setLineDash(slot.inHome ? [] : [8, 5]);
+          ctx.strokeStyle = slot.inHome ? '#16a34a' : slot.color;
+        } else {
+          ctx.fillStyle = slot.inHome ? `${slot.color}18` : 'rgba(148, 163, 184, 0.10)';
+          ctx.lineWidth = isTargetInOneByOne ? 2 : 3;
+          ctx.setLineDash(isTargetInOneByOne ? [5, 5] : []);
+          ctx.strokeStyle = slot.inHome ? slot.color : '#94a3b8';
+        }
         ctx.fill();
-        ctx.lineWidth = isTargetInOneByOne ? 2 : 3;
-        ctx.setLineDash(isTargetInOneByOne ? [5, 5] : []);
-        ctx.strokeStyle = slot.inHome ? slot.color : '#94a3b8';
         ctx.stroke();
+        if (isReturningTarget) {
+          ctx.fillStyle = slot.inHome ? '#15803d' : slot.color;
+          ctx.font = '700 12px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('もどる', slot.homeX, slot.homeY + st.anchorRadiusPx + 18);
+        }
         ctx.restore();
 
         // Guide line if active in one-by-one or together
@@ -411,18 +439,33 @@ export function mountThreeRing(ctxArg: GameMountContext): GameViewController {
 
       if (st.holdProgress > 0) {
         ctx.save();
-        ctx.beginPath();
-        ctx.arc(
-          st.centerRing.x,
-          st.centerRing.y,
-          st.centerRing.radius + 10,
-          -Math.PI / 2,
-          -Math.PI / 2 + Math.PI * 2 * st.holdProgress,
-        );
         ctx.strokeStyle = '#16a34a';
         ctx.lineWidth = 6;
         ctx.lineCap = 'round';
-        ctx.stroke();
+        if (isReturnStep) {
+          for (const slot of st.slots) {
+            if (st.mode === 'one-by-one' && slot.index !== st.activeSlotIndex) continue;
+            ctx.beginPath();
+            ctx.arc(
+              slot.homeX,
+              slot.homeY,
+              st.anchorRadiusPx + 10,
+              -Math.PI / 2,
+              -Math.PI / 2 + Math.PI * 2 * st.holdProgress,
+            );
+            ctx.stroke();
+          }
+        } else {
+          ctx.beginPath();
+          ctx.arc(
+            st.centerRing.x,
+            st.centerRing.y,
+            st.centerRing.radius + 10,
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * st.holdProgress,
+          );
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
