@@ -199,6 +199,13 @@ export class SwipeMatchEngine {
     return {};
   }
 
+  onPointerCancel(pointerId: number): void {
+    if (this.activePointerId !== pointerId) return;
+    this.activePointerId = null;
+    this.insideSinceMs = null;
+    this.holdProgress = 0;
+  }
+
   onPointerUp(pointerId: number, nowMs: number): SwipeStepResult {
     if (this.phase !== 'playing' || this.activePointerId !== pointerId) return {};
     this.activePointerId = null;
@@ -225,7 +232,7 @@ export class SwipeMatchEngine {
       this.targetY = clamped.y;
     }
 
-    if (this.isInsideTarget()) {
+    if (this.activePointerId !== null && this.isInsideTarget()) {
       this.insideSinceMs ??= nowMs;
       const held = Math.max(0, nowMs - this.insideSinceMs);
       this.holdProgress = Math.min(1, held / settleHoldMs);

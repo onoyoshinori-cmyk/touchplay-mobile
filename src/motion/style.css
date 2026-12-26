@@ -1,0 +1,284 @@
+.motion-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  margin-bottom: 14px;
+  border: 0;
+  background: #2847ae;
+  color: white;
+  text-align: left;
+  border-radius: 18px;
+  cursor: pointer;
+  font: 600 13px/1.6 system-ui;
+}
+.motion-link svg {
+  flex: none;
+}
+.motion-link strong {
+  display: block;
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+.motion-link span:last-child {
+  margin-left: auto;
+  font-size: 32px;
+}
+.motion {
+  --brand: #324fc5;
+  --ink: #192d59;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: auto;
+  padding: 14px 16px 32px;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.motion > * {
+  flex: none;
+}
+.motion button,
+.motion select {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  color: var(--ink);
+  background: white;
+  border: 1px solid #cfdaec;
+  border-radius: 12px;
+  padding: 10px;
+}
+.motion-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(116px, 32%);
+  gap: 10px;
+}
+.motion-controls label {
+  font-size: 12px;
+  color: #516385;
+  font-weight: 650;
+  min-width: 0;
+}
+.motion-controls select {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  font-size: 14px;
+  min-height: 42px;
+}
+.motion-source,
+.motion-actions {
+  display: flex;
+  gap: 8px;
+}
+.motion-source button {
+  flex: 1;
+  padding: 8px;
+}
+.motion-source button[aria-pressed='true'] {
+  background: #e4ebff;
+  color: #233fba;
+  border-color: #536fe0;
+}
+.motion-stats {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1fr;
+  align-items: center;
+  text-align: center;
+  padding: 9px 0;
+  background: #192e5a;
+  color: #d5e1ff;
+  border-radius: 16px;
+  font: 600 11px system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.motion-stats span + span {
+  border-left: 1px solid #42587f;
+}
+.motion-stats b {
+  display: block;
+  font-size: 20px;
+  line-height: 1.3;
+  color: white;
+}
+.motion-stats span:last-child b {
+  color: #85f2d2;
+}
+.motion p {
+  margin: 0;
+  line-height: 1.55;
+}
+.motion-guide {
+  font-weight: 700;
+  text-align: center;
+  font-size: 15px;
+  min-height: 46px;
+  display: grid;
+  place-content: center;
+}
+.motion-field {
+  position: relative;
+  width: min(100%, max(245px, calc(100dvh - 465px)), 510px);
+  aspect-ratio: 1;
+  align-self: center;
+  overflow: hidden;
+  border-radius: 24px;
+  box-shadow: inset 0 0 0 1px #ccd8f1;
+  background:
+    radial-gradient(#dfe6f6 1.2px, transparent 1.5px) center/18px 18px,
+    #fff;
+}
+.motion-field canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.motion-field progress {
+  position: absolute;
+  bottom: 4%;
+  left: 20%;
+  width: 60%;
+  height: 8px;
+  accent-color: #149479;
+  pointer-events: none;
+}
+.motion-feedback {
+  font-size: 13px;
+  text-align: center;
+  font-weight: 700;
+  min-height: 21px;
+}
+.motion .begin {
+  flex: 1;
+  background: var(--brand);
+  color: white;
+  border: 0;
+  min-height: 48px;
+  font-size: 16px;
+}
+.motion button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.motion .stop {
+  min-width: 26%;
+}
+.motion .motion-note,
+.motion details p {
+  font-size: 12px;
+  color: #52658a;
+}
+.motion summary {
+  padding: 12px 0;
+  border-top: 1px solid #d4deed;
+  cursor: pointer;
+  font-weight: 650;
+}
+.motion-log article {
+  padding: 12px;
+  background: white;
+  line-height: 1.7;
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+.motion-log small {
+  color: #516385;
+}
+.motion .export {
+  margin-top: 10px;
+}
+@media (max-height: 740px) {
+  .motion {
+    gap: 6px;
+    padding: 7px 12px 24px;
+  }
+  .motion-guide {
+    font-size: 13px;
+    min-height: 40px;
+  }
+  .motion-stats {
+    padding: 4px;
+  }
+  .motion-source button {
+    padding: 5px;
+  }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .motion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(46%, calc(100dvh - 85px));
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  .motion-field {
+    width: 100%;
+    grid-row: 1/7;
+    grid-column: 2;
+    align-self: start;
+  }
+  .motion details,
+  .motion-note {
+    grid-column: 1/-1;
+  }
+}
+.motion-field progress[value='0'] {
+  visibility: hidden;
+}
+@media (max-width: 380px) {
+  .shell:has(.motion) .topbar {
+    padding: 7px 9px;
+  }
+  .shell:has(.motion) .app-title {
+    font-size: 14px;
+  }
+  .shell:has(.motion) .icon-btn {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .motion-controls select {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .motion-controls {
+    grid-template-columns: minmax(0, 1fr) 107px;
+    gap: 6px;
+  }
+}
+@media (max-height: 610px) and (orientation: portrait) {
+  .motion {
+    gap: 4px;
+  }
+  .motion-field {
+    width: min(100%, max(202px, calc(100dvh - 355px)));
+  }
+  .motion-controls label {
+    font-size: 0;
+  }
+  .motion-controls select {
+    margin-top: 0;
+  }
+}
+@media (min-width: 950px) and (min-height: 531px) and (orientation: landscape) {
+  .shell:has(.motion) {
+    max-width: 1130px;
+  }
+  .motion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(55%, calc(100dvh - 112px));
+    grid-auto-rows: max-content;
+    gap: 16px 24px;
+    align-content: start;
+  }
+  .motion-field {
+    width: 100%;
+    grid-row: 1/9;
+    grid-column: 2;
+    align-self: start;
+  }
+}

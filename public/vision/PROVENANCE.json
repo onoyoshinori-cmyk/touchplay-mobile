@@ -1,0 +1,27 @@
+{
+  "package": "@mediapipe/tasks-vision",
+  "version": "1.1.1",
+  "dist": {
+    "shasum": "9a219124017db10bbeb4aedca86d367a640c555d",
+    "tarball": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.1.1.tgz",
+    "fileCount": 14,
+    "integrity": "sha512-jwntgT5tzDrKOkqg6xNDNpRcTUnGvmylZE5DFnzPXossiWOIDdZX+C81LI75hlXhsG58YZW+lGzcmjH1qrQE/Q==",
+    "signatures": [
+      {
+        "sig": "MEUCIQC8IzJuhxM4YN1+88VX/d7+GsQ5JT7dPR+PpM5XO1siWwIgaLmRbOLdB65XgUGQNkGqRgL1tAktpXYljyG3un921lU=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEYCIQCz8BZnv2qWNRrNaan4WMVI4uRNGzO6lmbu2fdaGxUOnAIhALtFA/JtllVhksBUxhFJFuqGcWT6b+XQ++G4h4c4N4uE",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 42064546
+  },
+  "model": {
+    "url": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+    "retrievedAt": "2026-10-25T04:41:19.858Z",
+    "bytes": 7819105,
+    "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+  }
+}

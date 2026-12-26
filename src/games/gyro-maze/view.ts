@@ -109,8 +109,9 @@ export function mountGyroMaze(ctxArg: GameMountContext): GameViewController {
   };
 
   const beginWithSensor = async () => {
-    await audio.unlock();
-    const perm = await gyro.requestPermission();
+    const permission = gyro.requestPermission();
+    void audio.unlock();
+    const perm = await permission;
     if (perm !== 'granted') {
       useTouchSim = true;
       sensorBadge.textContent = 'ドラッグ模擬モード（HTTP/非対応端末）';

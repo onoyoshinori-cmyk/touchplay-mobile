@@ -7,7 +7,7 @@ export function mountSensorCheck(ctxArg: GameMountContext): GameViewController {
 
   stageHost.innerHTML = `
     <div class="game-layout">
-      <div class="game-status-bar">
+      <div class="game-status-bar sensor-check-status">
         <span class="pill" data-role="count">タッチ: 0ほん</span>
         <span class="status-hint" data-role="span">2本おくと間隔(px)が出ます</span>
       </div>
@@ -39,7 +39,7 @@ export function mountSensorCheck(ctxArg: GameMountContext): GameViewController {
       const d = Math.round(Math.hypot(snap.points[0].x - snap.points[1].x, snap.points[0].y - snap.points[1].y));
       spanEl.textContent = `1-2の距離: ${d}px`;
     } else {
-      spanEl.textContent = '2本・3本おいて反応やOSスクショ干渉を確認';
+      spanEl.textContent = '2本おくと間隔(px)が出ます';
     }
   }, 0);
 
@@ -48,7 +48,6 @@ export function mountSensorCheck(ctxArg: GameMountContext): GameViewController {
   });
 
   gyroBtn.addEventListener('click', async () => {
-    await audio.unlock();
     const perm = await gyro.requestPermission();
     if (perm !== 'granted') {
       gyroOut.textContent = window.isSecureContext ? '許可されませんでした' : 'HTTPS接続が必要です';

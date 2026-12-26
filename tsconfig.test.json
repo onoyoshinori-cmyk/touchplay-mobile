@@ -12,5 +12,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src/core/settings.ts", "src/core/touch-tracker.ts", "src/games/**/engine.ts"]
+  "include": ["src/core/settings.ts", "src/core/touch-tracker.ts", "src/games/**/engine.ts", "src/motion/engine.ts"]
 }

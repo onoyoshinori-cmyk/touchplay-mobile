@@ -4,6 +4,7 @@ import { TouchTracker } from '../../core/touch-tracker.ts';
 import { SwipeMatchEngine } from './engine.ts';
 
 export interface GameViewController {
+  pause?: () => void;
   destroy: () => void;
   onSettingsChange: (settings: AppSettings) => void;
 }
@@ -106,7 +107,10 @@ export function mountSwipeMatch(ctxArg: GameMountContext): GameViewController {
       handleStep(engine.onPointerDown(snap.changedId, p.x, p.y, snap.atMs));
     } else if (snap.kind === 'move' && p) {
       handleStep(engine.onPointerMove(snap.changedId, p.x, p.y, snap.atMs));
-    } else if (snap.kind === 'up' || snap.kind === 'cancel') {
+    } else if (snap.kind === 'cancel') {
+      engine.onPointerCancel(snap.changedId);
+    } else if (snap.kind === 'up') {
+      engine.onPointerMove(snap.changedId, snap.changed.x, snap.changed.y, snap.atMs);
       handleStep(engine.onPointerUp(snap.changedId, snap.atMs));
     }
   });

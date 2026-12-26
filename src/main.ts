@@ -1,4 +1,5 @@
 import './style.css';
+import { mountMotion } from './motion/view.ts';
 import { MobileAudio } from './core/audio.ts';
 import { MOBILE_GAMES, type GameId } from './core/catalog.ts';
 import { mountCelebration } from './core/celebration.ts';
@@ -84,10 +85,15 @@ audio.setOutput(settings.volume, settings.muted);
 const celebration = mountCelebration(shellEl, settings.reducedMotion);
 
 let activeController: GameViewController | null = null;
-let currentScreen: 'home' | GameId | 'sensor-check' = 'home';
+let currentScreen: 'home' | GameId | 'sensor-check' | 'motion' = 'home';
 
 function renderHome(): void {
   homeView.innerHTML = `
+    <button class="motion-link" data-action="motion">
+      <svg viewBox="0 0 64 64" width="58" height="58" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#b7c8ff" stroke-width="3" stroke-dasharray="4 5"/><path d="M15 43 Q32 8 49 28" stroke="#fff" stroke-width="4" fill="none"/><circle cx="15" cy="43" r="8" fill="#ffcb69"/><circle cx="49" cy="28" r="10" fill="#82efd9"/><circle cx="49" cy="28" r="4" fill="#2145a0"/></svg>
+      <span><strong>動作チェック</strong>27の動作でタイムとスコアを比較</span>
+      <span aria-hidden="true">›</span>
+    </button>
     <div class="home-intro">
       <p>スマホ・タブレットのタッチと傾きで遊べる、指の微細運動トレーニング試作（v0.1）です。</p>
     </div>
@@ -129,7 +135,7 @@ function exitToHome(): void {
   if (location.hash) history.replaceState(null, '', '#');
 }
 
-function openScreen(target: GameId | 'sensor-check'): void {
+function openScreen(target: GameId | 'sensor-check' | 'motion'): void {
   celebration.stop();
   audio.stop();
   if (activeController) {
@@ -150,7 +156,10 @@ function openScreen(target: GameId | 'sensor-check'): void {
     onExit: exitToHome,
   };
 
-  if (target === 'sensor-check') {
+  if (target === 'motion') {
+    titleEl.textContent = '動作チェック';
+    activeController = mountMotion(ctx);
+  } else if (target === 'sensor-check') {
     titleEl.textContent = 'タッチ・傾きの確認';
     activeController = mountSensorCheck(ctx);
   } else if (target === 'swipe') {
@@ -200,6 +209,7 @@ renderHome();
 syncSettingsUi();
 
 homeView.addEventListener('click', (ev) => {
+  if ((ev.target as HTMLElement).closest('[data-action="motion"]')) return openScreen('motion');
   const card = (ev.target as HTMLElement).closest<HTMLElement>('[data-open-game]');
   if (!card) return;
   void audio.unlock();
@@ -214,6 +224,7 @@ sensorCheckBtn.addEventListener('click', () => {
 });
 
 app.querySelector('[data-action="toggle-settings"]')?.addEventListener('click', () => {
+  activeController?.pause?.();
   syncSettingsUi();
   settingsModal.hidden = false;
 });
@@ -249,7 +260,7 @@ window.addEventListener('hashchange', () => {
   if (!h && currentScreen !== 'home') {
     exitToHome();
   } else if (
-    (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check') &&
+    (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check' || h === 'motion') &&
     h !== currentScreen
   ) {
     openScreen(h);
@@ -258,7 +269,7 @@ window.addEventListener('hashchange', () => {
 
 if (location.hash) {
   const h = location.hash.replace(/^#/, '');
-  if (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check') {
+  if (h === 'swipe' || h === 'pinch' || h === 'three-ring' || h === 'gyro-maze' || h === 'two-hand' || h === 'sensor-check' || h === 'motion') {
     openScreen(h);
   }
 }

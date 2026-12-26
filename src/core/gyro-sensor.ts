@@ -74,7 +74,7 @@ export class GyroSensor {
   };
 
   private orientToScreen(beta: number, gamma: number): { xDeg: number; yDeg: number } {
-    const angle = window.screen?.orientation?.angle ?? 0;
+    const angle = window.screen.orientation?.angle ?? window.orientation ?? 0;
     if (angle === 90) return { xDeg: beta, yDeg: -gamma };
     if (angle === 270 || angle === -90) return { xDeg: -beta, yDeg: gamma };
     if (angle === 180) return { xDeg: -gamma, yDeg: -beta };
@@ -86,7 +86,7 @@ export class GyroSensor {
   }
 
   async requestPermission(): Promise<GyroPermissionState> {
-    if (typeof window.DeviceOrientationEvent === 'undefined') {
+    if (!this.isSecureContextAvailable()) {
       this.permission = 'unsupported';
       return this.permission;
     }
@@ -99,7 +99,7 @@ export class GyroSensor {
         this.permission = 'denied';
       }
     } else {
-      this.permission = window.isSecureContext ? 'granted' : 'unsupported';
+      this.permission = 'granted';
     }
     if (this.permission === 'granted') {
       this.startListening();
@@ -138,7 +138,8 @@ export class GyroSensor {
           resolve(false);
           return;
         }
-        if (this.recent.length >= 6 && now - this.recent[0].atMs >= 320) {
+        // Some browsers emit a reading only when the device moves.
+        if (this.recent.length > 0 && now - this.recent[0].atMs >= 320) {
           const betas = this.recent.map((s) => s.beta);
           const gammas = this.recent.map((s) => s.gamma);
           const spanB = Math.max(...betas) - Math.min(...betas);

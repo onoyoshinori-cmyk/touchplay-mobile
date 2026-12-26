@@ -13,6 +13,7 @@ export type TouchEventKind = 'down' | 'move' | 'up' | 'cancel';
 export interface TouchSnapshot {
   kind: TouchEventKind;
   changedId: number;
+  changed: TouchPoint;
   points: readonly TouchPoint[];
   atMs: number;
 }
@@ -121,7 +122,7 @@ export class TouchTracker {
       } catch {
         // Ignore release errors.
       }
-      this.emit(kind, ev.pointerId, performance.now());
+      this.emit(kind, ev.pointerId, performance.now(), existing);
     };
 
     const onUp = handleEnd('up');
@@ -132,6 +133,7 @@ export class TouchTracker {
     this.target.addEventListener('pointermove', onMove, { passive: false });
     this.target.addEventListener('pointerup', onUp, { passive: false });
     this.target.addEventListener('pointercancel', onCancel, { passive: false });
+    this.target.addEventListener('lostpointercapture', onCancel);
     this.target.addEventListener('contextmenu', preventContext);
 
     this.cleanupListeners = () => {
@@ -139,22 +141,24 @@ export class TouchTracker {
       this.target.removeEventListener('pointermove', onMove);
       this.target.removeEventListener('pointerup', onUp);
       this.target.removeEventListener('pointercancel', onCancel);
+      this.target.removeEventListener('lostpointercapture', onCancel);
       this.target.removeEventListener('contextmenu', preventContext);
       this.points.clear();
     };
   }
 
-  private emit(kind: TouchEventKind, changedId: number, atMs: number): void {
+  private emit(kind: TouchEventKind, changedId: number, atMs: number, changed = this.points.get(changedId)!): void {
     this.onChange({
       kind,
       changedId,
-      points: [...this.points.values()],
+      changed: { ...changed },
+      points: this.getPoints(),
       atMs,
     });
   }
 
   getPoints(): readonly TouchPoint[] {
-    return [...this.points.values()];
+    return Array.from(this.points.values(), p => ({ ...p }));
   }
 
   clear(): void {
